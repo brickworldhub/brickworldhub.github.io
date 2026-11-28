@@ -57,8 +57,8 @@ import pygame
 
 APP_NAME = "BRICKAMBIENTFX"
 EDITION = "SARTA EDITION"
-VERSION = "1.1.0"
-BETA = ""                 # e.g. "BETA 1" for a test version, "" for a final release
+VERSION = "1.2.0"
+BETA = ""                       # e.g. "BETA 1" for a test version, "" for a final release
 SR = 48000
 BLOCK = 128                     # native processing block: 2.7 ms
 SCREEN_W, SCREEN_H = 1024, 768
@@ -97,8 +97,19 @@ DEVICE_NAME = ""
 DEVICE_SCREEN = None             # (w, h) from the device profile
 CONFIG_FILE = os.path.join(HERE, "controls.json")
 SETTINGS_FILE = os.path.join(HERE, "settings.json")
-PRESETS_FILE = os.path.join(HERE, "presets.json")
-NUM_PRESETS = 16
+PRESETS_FILE = os.path.join(HERE, "presets.json")            # up to 1.1: the 16 presets, edited in place
+USER_FILE = os.path.join(HERE, "user_presets.json")          # since 1.2: only the user slots 16-127
+NUM_PRESETS = 128                # numbered 0-127 = MIDI program change
+NUM_FACTORY = 16                 # 0-15: factory presets, never overwritten
+NAME_CHARS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_ "
+NAME_MAX = 14
+KB_ROWS = [list("ABCDEFGHIJKLM"), list("NOPQRSTUVWXYZ"), list("0123456789-_")]
+NO_EDIT_KEYS = ("on", "freeze")  # bypass and freeze are playing, not editing: they don't ask to save
+
+
+def clean_name(s):
+    """Preset names: A-Z, 0-9, - _ and space, at most NAME_MAX characters."""
+    return " ".join("".join(c for c in str(s).upper() if c in NAME_CHARS).split())[:NAME_MAX]
 ASOUND_CARDS = "/proc/asound/cards"
 
 
@@ -245,6 +256,9 @@ def _pr(**kw):
     return dict(PRESET_DEFAULTS, **kw)
 
 
+INIT_PRESET = _pr(cmp_type=0, amp_type=0, mod_type=0, dly_type=0, rev_type=0)   # empty user slot: all effects off
+
+
 FACTORY = [
     # 1 the Sarta sound: gentle opto, slow chorus, diffused echoes into a cloud
     _pr(cmp_type=2, cmp_thr=-26.0, cmp_ratio=2.5, mod_type=1, mod_rate=0.2, mod_depth=0.6, mod_color=0.7, mod_mix=0.45,
@@ -312,7 +326,8 @@ P_LEVEL = Param("outgain", "Level", "lin", 0, 1.5, 0.02, f_gain, scope="ui")
 P_TRAILS = Param("trails", "Trails", "enum", opts=OFFON, scope="ui")
 P_LATENCY = Param("latency", "Latency", "enum", opts=LATENCY_NAMES, scope="ui")
 P_PRESET = Param("preset", "Preset", "preset", scope="ui")
-P_RESET = Param("reset", "Reset", "action", scope="ui")
+P_SAVE = Param("save", "Save as", "action", scope="ui")
+P_CLEAR = Param("clear", "Clear slot", "action", scope="ui")
 P_CLOCK = Param("clock", "MIDI clock", "enum", opts=["Ignore", "Follow"], scope="ui")
 P_CCMAP = Param("ccmap", "CC map", "action", scope="ui")
 P_CCRESET = Param("ccreset", "Clear map", "action", scope="ui")
@@ -1212,6 +1227,7 @@ class App:
         self.taps = []
         self.tap_flash = 0.0
         self.learn = None
+        self.dialog = None
         self.dirty = True
         self.presets_dirty = 0.0
         self.running = True
@@ -1228,7 +1244,9 @@ class App:
             pygame.KSCAN_RIGHTBRACKET: "r1", pygame.KSCAN_COMMA: "l2", pygame.KSCAN_PERIOD: "r2",
             pygame.KSCAN_TAB: "select",
         }
-        if self.engine.threaded and self.cur_card is None:
+        if getattr(self, "migrated", 0):
+            self.show_toast(f"Your changed presets are now in slots 16+ ({self.migrated})", 6)
+        elif self.engine.threaded and self.cur_card is None:
             self.show_toast("Connect a USB audio device", 5)
         else:
             self.show_toast("Hold SELECT to see the controls" if ON_DEVICE else "Desktop test: built-in test sound", 4)
@@ -1346,37 +1364,393 @@ class App:
             print("settings not saved:", e, flush=True)
 
     def load_presets(self):
-        self.presets = [dict(p) for p in FACTORY]
+        """Presets are numbered 0-127, like MIDI program change. Factory 0-15 come from the code, user slots 16-127 from user_presets.json. The preset you play is
+        a working copy (self.work): changes stay there until you save them to a user slot."""
+        self.user = {}
+        try:
+            with open(USER_FILE) as f:
+                d = json.load(f)
+            base = 1 if d.get("version", 3) < 3 else 0       # version 2 (1.2.0 beta 1) counted slots from 1
+            for k, v in d.get("slots", {}).items():
+                i = int(k) - base
+                if NUM_FACTORY <= i < NUM_PRESETS and isinstance(v, dict):
+                    prm = v.get("params", {})
+                    self.user[i] = {"name": clean_name(v.get("name", "")) or f"USER {i}",
+                                    "params": dict(PRESET_DEFAULTS, **{k2: v2 for k2, v2 in prm.items() if k2 in PRESET_DEFAULTS})}
+            print(f"presets: {len(self.user)} user presets", flush=True)
+        except FileNotFoundError:
+            self.migrate_old_presets()
+        except Exception as e:
+            print("presets: user_presets.json not read:", e, flush=True)
+        self.load_preset(self.ui["preset"], quiet=True)
+
+    def migrate_old_presets(self):
+        """Up to 1.1 every edit went straight into the factory preset (presets.json). Keep those edits: each
+        changed preset is copied to the next free user slot, under its own name. presets.json is kept as a backup."""
         try:
             with open(PRESETS_FILE) as f:
                 d = json.load(f)
-            if d.get("version", 1) < PRESETS_VERSION:
-                print("presets: older version, factory presets loaded", flush=True)
-                return                  # v0.1 presets had only the delay: start from the new factory set
-            for i, p in enumerate(d.get("presets", [])[:NUM_PRESETS]):
-                self.presets[i] = dict(PRESET_DEFAULTS, **{k: v for k, v in p.items() if k in PRESET_DEFAULTS})
         except Exception:
+            return
+        if d.get("version", 1) < PRESETS_VERSION:
+            return
+        moved = []
+        for i, pr in enumerate(d.get("presets", [])[:NUM_FACTORY]):
+            pr = dict(PRESET_DEFAULTS, **{k: v for k, v in pr.items() if k in PRESET_DEFAULTS})
+            base = FACTORY[i]
+            changed = [k for k in PRESET_DEFAULTS if k not in NO_EDIT_KEYS and
+                       abs(float(pr[k]) - float(base[k])) > 1e-6]
+            if not changed:
+                continue
+            slot = self.first_free()
+            if slot is None:
+                break
+            pr["freeze"] = 0
+            self.user[slot] = {"name": PRESET_NAMES[i], "params": pr}
+            moved.append(f"{i}->{slot}")
+        if moved:
+            self.save_user_file()
+            print("presets: your edits of the factory presets moved to user slots: " + ", ".join(moved), flush=True)
+            self.migrated = len(moved)
+        try:
+            os.replace(PRESETS_FILE, os.path.join(HERE, "presets_old.json"))
+        except OSError:
             pass
 
-    def save_presets(self, toast=False):
+    def save_user_file(self):
         try:
-            with open(PRESETS_FILE, "w") as f:
-                json.dump({"version": PRESETS_VERSION, "presets": self.presets}, f, indent=1)
-            if toast:
-                self.show_toast(f"Saved preset {self.ui['preset'] + 1}")
+            tmp = USER_FILE + ".tmp"
+            with open(tmp, "w") as f:
+                json.dump({"version": 3, "slots": {str(i): self.user[i] for i in sorted(self.user)}}, f, indent=1)
+            os.replace(tmp, USER_FILE)
+            return True
         except Exception as e:
             self.show_toast(f"Not saved: {e}", 4)
+            print("presets: not saved:", e, flush=True)
+            return False
+
+    def save_presets(self, toast=False):
+        """Kept for old call sites: nothing is written on its own any more (presets are saved only with Save)."""
         self.presets_dirty = 0.0
+
+    def first_free(self):
+        return next((i for i in range(NUM_FACTORY, NUM_PRESETS) if i not in self.user), None)
+
+    def preset_params(self, i):
+        if i < NUM_FACTORY:
+            return FACTORY[i]
+        return self.user[i]["params"] if i in self.user else INIT_PRESET
+
+    def preset_name(self, i=None):
+        i = self.ui["preset"] if i is None else i
+        if i < NUM_FACTORY:
+            return PRESET_NAMES[i]
+        return self.user[i]["name"] if i in self.user else "INIT"
 
     @property
     def p(self):
-        return self.presets[self.ui["preset"]]
+        return self.work
 
-    def set_preset(self, i):
-        self.ui["preset"] = i % NUM_PRESETS
+    def mark_edited(self, key=None):
+        if key in NO_EDIT_KEYS:
+            return
+        self.edited = True
+        self.dirty = True
+
+    def load_preset(self, i, quiet=False):
+        i = int(i) % NUM_PRESETS
+        on = self.work.get("on", 1) if hasattr(self, "work") else 1
+        self.work = dict(self.preset_params(i))
+        self.work["on"] = on
+        self.work["freeze"] = 0
+        self.edited = False
+        self.ui["preset"] = i
         self.save_settings()
         self.glitch_hist = []
-        self.show_toast(f"PRESET {self.ui['preset'] + 1}  {self.preset_name()}")
+        if not quiet:
+            self.show_toast(f"PRESET {i}  {self.preset_name(i)}")
+
+    def set_preset(self, i):
+        """Change preset from the buttons: if the one you play has changes, ask first."""
+        i = int(i) % NUM_PRESETS
+        if i == self.ui["preset"] and not self.edited:
+            return
+        if self.edited:
+            cur = self.ui["preset"]
+            self.menu(f"P{cur} {self.preset_name(cur)} HAS CHANGES", [
+                ("SAVE FIRST", lambda: self.start_save(then=lambda: self.load_preset(i))),
+                ("DON'T SAVE", lambda: self.load_preset(i)),
+                ("CANCEL", None)])
+            return
+        self.load_preset(i)
+
+    def nav_list(self):
+        """What L2 / R2 step through: the 16 factory presets, the saved user presets and one empty slot (INIT)."""
+        order = list(range(NUM_FACTORY)) + sorted(self.user)
+        free = self.first_free()
+        if free is not None:
+            order.append(free)
+        cur = self.ui["preset"]
+        if cur not in order:
+            order.append(cur)
+        return sorted(order)
+
+    def step_preset(self, d):
+        order = self.nav_list()
+        j = order.index(self.ui["preset"])
+        self.set_preset(order[(j + d) % len(order)])
+
+    # ---------- save / clear
+    def start_save(self, then=None):
+        cur = self.ui["preset"]
+        idx = cur if cur >= NUM_FACTORY else (self.first_free() if self.first_free() is not None else NUM_FACTORY)
+        self.dialog = dict(kind="slots", title="SAVE TO WHICH SLOT?", idx=idx, then=then)
+
+    def pick_slot(self, slot):
+        then = self.dialog.get("then")
+        self.dialog = None
+        cur = self.ui["preset"]
+        name = self.preset_name(cur) if (cur < NUM_FACTORY or cur in self.user) else "MY PRESET"
+
+        def ask():
+            self.ask_name(f"NAME FOR SLOT {slot}", name, lambda n: self.do_save(slot, n, then))
+        if slot in self.user and slot != cur:
+            self.confirm("OVERWRITE?", [f"SLOT {slot}: {self.user[slot]['name']}"], ask, yes="OVERWRITE")
+        else:
+            ask()
+
+    def do_save(self, slot, name, then=None):
+        prm = dict(self.work)
+        prm["freeze"] = 0
+        prm["on"] = 1
+        old = self.user.get(slot)
+        self.user[slot] = {"name": name, "params": prm}
+        if not self.save_user_file():
+            if old is None:
+                self.user.pop(slot, None)
+            else:
+                self.user[slot] = old
+            return
+        self.ui["preset"] = slot
+        self.edited = False
+        self.save_settings()
+        print(f"presets: saved slot {slot} {name}", flush=True)
+        self.show_toast(f"SAVED  {slot} {name}", 2.5)
+        if then:
+            then()
+
+    def start_clear(self):
+        cur = self.ui["preset"]
+        if cur not in self.user:
+            self.show_toast("Only saved user presets (16-127) can be cleared", 3)
+            return
+        nm = self.user[cur]["name"]
+
+        def really():
+            self.confirm("ARE YOU SURE?", [f"SLOT {cur} {nm}", "THIS CAN'T BE UNDONE"], lambda: self.do_clear(cur),
+                         yes="CLEAR")
+        self.confirm(f"CLEAR SLOT {cur}?", [nm, "IT GOES BACK TO INIT"], really, yes="CLEAR")
+
+    def do_clear(self, slot):
+        old = self.user.pop(slot, None)
+        if not self.save_user_file():
+            self.user[slot] = old
+            return
+        print(f"presets: cleared slot {slot}", flush=True)
+        if self.ui["preset"] == slot:
+            self.load_preset(slot, quiet=True)
+        self.show_toast(f"SLOT {slot} CLEARED", 2)
+
+    # ---------- dialogs: on-screen keyboard, yes/no, small menu, slot list (as in BrickSampler)
+    def ask_name(self, title, text, on_ok, cancel=("CANCEL", None)):
+        self.dialog = dict(kind="keyboard", title=title, text=clean_name(text), on_ok=on_ok,
+                           cancel_label=cancel[0], on_cancel=cancel[1], row=0, col=0)
+
+    def confirm(self, title, lines, on_yes, on_no=None, yes="YES"):
+        self.dialog = dict(kind="confirm", title=title, lines=lines, on_yes=on_yes, on_no=on_no, yes=yes)
+
+    def menu(self, title, items):
+        self.dialog = dict(kind="menu", title=title, items=items, idx=0)
+
+    def _close_dialog_and(self, fn, *args):
+        self.dialog = None
+        if fn:
+            fn(*args)
+
+    def kb_rows(self, d):
+        return KB_ROWS + [["SPACE", "DEL", "CLEAR", d["cancel_label"], "OK"]]
+
+    def dialog_button(self, btn):
+        d = self.dialog
+        self.dirty = True
+        if d["kind"] == "keyboard":
+            rows = self.kb_rows(d)
+            if btn in ("up", "down"):
+                old = rows[d["row"]]
+                d["row"] = (d["row"] + (1 if btn == "down" else -1)) % len(rows)
+                new = rows[d["row"]]
+                d["col"] = int(round(d["col"] / max(1, len(old) - 1) * (len(new) - 1)))
+            elif btn in ("left", "right"):
+                d["col"] = (d["col"] + (1 if btn == "right" else -1)) % len(rows[d["row"]])
+            elif btn == "b":
+                d["text"] = d["text"][:-1]
+            elif btn == "start":
+                self.keyboard_ok()
+            elif btn == "a":
+                key = rows[d["row"]][d["col"]]
+                if key == "DEL":
+                    d["text"] = d["text"][:-1]
+                elif key == "CLEAR":
+                    d["text"] = ""
+                elif key == "OK":
+                    self.keyboard_ok()
+                elif key == d["cancel_label"]:
+                    self._close_dialog_and(d["on_cancel"])
+                elif len(d["text"]) < NAME_MAX:
+                    d["text"] += " " if key == "SPACE" else key
+        elif d["kind"] == "confirm":
+            if btn == "a":
+                self._close_dialog_and(d["on_yes"])
+            elif btn == "b":
+                self._close_dialog_and(d["on_no"])
+        elif d["kind"] == "menu":
+            if btn in ("up", "down"):
+                d["idx"] = (d["idx"] + (1 if btn == "down" else -1)) % len(d["items"])
+            elif btn == "a":
+                self._close_dialog_and(d["items"][d["idx"]][1])
+            elif btn == "b":
+                self.dialog = None
+        elif d["kind"] == "slots":
+            n = NUM_PRESETS - NUM_FACTORY
+            k = d["idx"] - NUM_FACTORY
+            if btn in ("up", "down"):
+                k = (k + (1 if btn == "down" else -1)) % n
+            elif btn in ("left", "right", "l2", "r2"):
+                k = clamp(k + (10 if btn in ("right", "r2") else -10), 0, n - 1)
+            elif btn == "a":
+                self.pick_slot(d["idx"])
+                return
+            elif btn == "b":
+                self.dialog = None
+                return
+            d["idx"] = NUM_FACTORY + k
+
+    def keyboard_ok(self):
+        d = self.dialog
+        name = clean_name(d["text"])
+        if not name:
+            self.show_toast("Type a name first")
+            return
+        self._close_dialog_and(d["on_ok"], name)
+
+    def dialog_key(self, ev):
+        """Computer keyboard while a dialog is open: type the name directly."""
+        d = self.dialog
+        k = ev.key
+        arrows = {pygame.K_UP: "up", pygame.K_DOWN: "down", pygame.K_LEFT: "left", pygame.K_RIGHT: "right"}
+        if d["kind"] == "keyboard":
+            if k in (pygame.K_RETURN, pygame.K_KP_ENTER):
+                self.keyboard_ok()
+            elif k == pygame.K_ESCAPE:
+                self._close_dialog_and(d["on_cancel"])
+            elif k == pygame.K_BACKSPACE:
+                d["text"] = d["text"][:-1]
+            elif k in arrows:
+                self.dialog_button(arrows[k])
+            else:
+                ch = (ev.unicode or "").upper()
+                if ch and ch in NAME_CHARS and len(d["text"]) < NAME_MAX:
+                    d["text"] += ch
+        else:
+            if k in (pygame.K_RETURN, pygame.K_KP_ENTER, pygame.K_z):
+                self.dialog_button("a")
+            elif k in (pygame.K_ESCAPE, pygame.K_x, pygame.K_BACKSPACE):
+                self.dialog_button("b")
+            elif k in arrows:
+                self.dialog_button(arrows[k])
+        self.dirty = True
+
+    def draw_dialog(self):
+        L = self.lcd
+        d = self.dialog
+        if d["kind"] == "keyboard":
+            L.erase(0, 15, LCD_W, LCD_H - 15)
+            L.text(2, 19, d["title"])
+            L.rtext(254, 19, f"{len(d['text'])}/{NAME_MAX}")
+            L.frame(2, 30, 252, 22)
+            w = L.text(6, 34, d["text"], scale=2)
+            if int(time.time() * 2) % 2 == 0 and len(d["text"]) < NAME_MAX:
+                L.fill(6 + w + (3 if d["text"] else 0), 46, 10, 2)          # blinking cursor
+            rows = self.kb_rows(d)
+            for r, keys in enumerate(rows):
+                y = 60 + r * 19
+                action = r == len(rows) - 1
+                cw = 252 // len(keys) if action else 19
+                for c, key in enumerate(keys):
+                    x = 2 + c * cw
+                    sel = r == d["row"] and c == d["col"]
+                    if sel:
+                        L.bar(x, y - 3, cw - 2, 13)
+                        L.ctext(x + (cw - 2) // 2, y, key, inv=True)
+                    else:
+                        if action:
+                            L.frame(x, y - 3, cw - 2, 13)
+                        L.ctext(x + (cw - 2) // 2, y, key)
+            L.hline(0, 140, LCD_W, dotted=True)
+            hints = (["D-PAD MOVE   A TYPE   B DELETE", "START OK"] if self.last_input == "pad"
+                     else ["TYPE THE NAME   BACKSPACE DELETE", "ENTER OK   ESC " + d["cancel_label"]])
+            for i, h in enumerate(hints):
+                L.ctext(128, 147 + i * 12, h)
+            return
+        if d["kind"] == "slots":
+            L.erase(0, 15, LCD_W, LCD_H - 15)
+            L.text(2, 19, d["title"])
+            L.rtext(254, 19, "16-127")
+            L.hline(0, 29, LCD_W, dotted=True)
+            rows = 10
+            first = clamp(d["idx"] - rows // 2, NUM_FACTORY, NUM_PRESETS - rows)
+            for r in range(rows):
+                i = first + r
+                y = 34 + r * 12
+                label = f"{i:>3} " + (self.user[i]["name"] if i in self.user else "- EMPTY -")
+                if i == self.ui["preset"]:
+                    label += "  (NOW)"
+                if i == d["idx"]:
+                    L.bar(2, y - 2, 252, 11)
+                    L.text(6, y, label, inv=True)
+                else:
+                    L.text(6, y, label)
+            L.hline(0, 157, LCD_W, dotted=True)
+            hint = ("UP/DOWN SLOT  LEFT/RIGHT 10  A SAVE  B BACK" if self.last_input == "pad"
+                    else "ARROWS SLOT   ENTER SAVE   ESC BACK")
+            L.ctext(128, 162, L.fit(hint, 252))
+            L.ctext(128, 174, "FACTORY PRESETS 0-15 STAY AS THEY ARE")
+            return
+        lines = [d["title"]] + list(d["lines"]) if d["kind"] == "confirm" else [d["title"]]
+        w = 220
+        h = (len(lines) * 12 + 30) if d["kind"] == "confirm" else (len(d["items"]) * 13 + 26)
+        x, y = (LCD_W - w) // 2, max(18, (LCD_H - h) // 2)
+        L.erase(0, y - 3, LCD_W, h + 6)
+        L.frame(x, y, w, h)
+        L.frame(x + 1, y + 1, w - 2, h - 2)
+        if d["kind"] == "confirm":
+            for i, line in enumerate(lines):
+                L.ctext(128, y + 6 + i * 12, L.fit(line, w - 10))
+            yy = y + h - 15
+            bw = L.width(f"A {d['yes']}") + 12
+            L.bar(x + 10, yy - 2, bw, 11)
+            L.text(x + 16, yy, f"A {d['yes']}", inv=True)
+            L.rtext(x + w - 12, yy, "B CANCEL")
+        else:
+            L.ctext(128, y + 6, L.fit(d["title"], w - 10))
+            L.hline(x + 4, y + 16, w - 8, dotted=True)
+            for i, (label, _) in enumerate(d["items"]):
+                yy = y + 22 + i * 13
+                if i == d["idx"]:
+                    L.bar(x + 4, yy - 2, w - 8, 11)
+                    L.text(x + 8, yy, label, inv=True)
+                else:
+                    L.text(x + 8, yy, label)
 
     def preset_desc(self):
         p = self.p
@@ -1573,7 +1947,7 @@ class App:
                     [("TONE", [P_REV_DAMP, P_REV_LOCUT, P_REV_MOD, P_REV_COLOR])]]
         if name == "I/O":
             return [[("INPUT", [P_SOURCE, P_USBIN, P_ROUTE, P_INGAIN]), ("OUTPUT", [P_LEVEL, P_TRAILS, P_LATENCY])], []]
-        return [[("PRESET", [P_PRESET, P_RESET]), ("MIDI", [P_CLOCK, P_CCMAP, P_CCRESET]), ("DISPLAY", [P_DISPLAY])], []]
+        return [[("PRESET", [P_PRESET, P_SAVE, P_CLEAR]), ("MIDI", [P_CLOCK, P_CCMAP, P_CCRESET]), ("DISPLAY", [P_DISPLAY])], []]
 
     def page_params(self):
         return [p for col in self.page_layout() for _, ps in col for p in ps]
@@ -1593,10 +1967,12 @@ class App:
             n = len(capture_devices(self.cur_card))
             return f"Input {self.in_number(self.cur_card, self.cur_dev)}" + (f"/{n}" if n > 1 else "")
         if p.kind == "preset":
-            return f"{self.ui['preset'] + 1} {self.preset_name()}"
+            return f"{self.ui['preset']}{'*' if self.edited else ''} {self.preset_name()}"
         if p.kind == "action":
             if p.key == "ccmap":
                 return f"{len(self.ui['ccmap'])} CC"
+            if p.key == "clear" and self.ui["preset"] not in self.user:
+                return "-"
             return "Press A"
         if p.key == "latency":
             return f"{p.opts[self.ui['latency']]}  {LATENCY_FRAMES[self.ui['latency']] / SR * 1000:.0f} ms"
@@ -1638,7 +2014,7 @@ class App:
                     self.last_card_scan = 0.0        # check_card switches it now
             return
         if p.kind == "preset":
-            self.set_preset(self.ui["preset"] + direction)
+            self.step_preset(direction)
             return
         if p.kind == "action":
             return
@@ -1661,14 +2037,13 @@ class App:
             elif p.key == "display":
                 self.lcd = self.make_lcd()
         else:
-            self.presets_dirty = self.presets_dirty or time.time()
+            self.mark_edited(p.key)
 
     def do_action(self, key):
-        if key == "reset":
-            i = self.ui["preset"]
-            self.presets[i] = dict(FACTORY[i])
-            self.save_presets()
-            self.show_toast(f"Preset {i + 1} back to factory")
+        if key == "save":
+            self.start_save()
+        elif key == "clear":
+            self.start_clear()
         elif key == "ccmap":
             m = self.ui["ccmap"]
             self.show_toast("  ".join(f"CC{c} {cc_label(k)}" for c, k in sorted(m.items(), key=lambda x: int(x[0])))
@@ -1684,7 +2059,6 @@ class App:
 
     def toggle_on(self):
         self.p["on"] = 0 if self.p["on"] else 1
-        self.presets_dirty = self.presets_dirty or time.time()
         self.show_toast("ON" if self.p["on"] else "BYPASS", 1.0)
 
     def tap(self, t=None):
@@ -1707,12 +2081,13 @@ class App:
             p["dly_time"] = float(clamp(iv, P_TIME.lo, P_TIME.hi))
             p["tempo"] = float(clamp(round(60.0 / iv), P_TEMPO.lo, P_TEMPO.hi))
             self.show_toast(f"TAP {f_time(p['dly_time']).upper()}", 1.2)
-        self.presets_dirty = self.presets_dirty or time.time()
+        self.mark_edited("tempo")
 
     def handle_midi(self):
         for kind, a, b in self.midi.take():
             if kind == "pc":
-                self.set_preset(a % NUM_PRESETS)
+                self.dialog = None
+                self.load_preset(a % NUM_PRESETS)    # MIDI: change at once (no question while you play)
                 continue
             if a in FIXED_CCS:
                 continue
@@ -1745,7 +2120,7 @@ class App:
             else:
                 v = p.lo + (p.hi - p.lo) * x
                 self.p[p.key] = int(round(v)) if p.step >= 1 else v
-            self.presets_dirty = self.presets_dirty or time.time()
+            self.mark_edited(p.key)
             self.dirty = True
 
     # ---------- buttons
@@ -1770,7 +2145,7 @@ class App:
             self.select_combo = False
 
     def dialog_free(self):
-        return self.learn is None
+        return self.learn is None and self.dialog is None
 
     def repeat_buttons(self):
         now = time.time()
@@ -1794,11 +2169,15 @@ class App:
             return
         if "select" in self.held:
             self.select_combo = True
+        if btn == "start" and "select" in self.held:
+            self.running = False
+            return
+        if self.dialog is not None:
+            if not repeat or btn in ("up", "down", "left", "right"):
+                self.dialog_button(btn)
+            return
         if btn == "start":
-            if "select" in self.held:
-                self.running = False
-            else:
-                self.save_presets(toast=True)
+            self.start_save()
             return
         if btn == "tap":
             self.tap()
@@ -1815,7 +2194,7 @@ class App:
             self.toggle_on()
             return
         if btn in ("l2", "r2") and not repeat:
-            self.set_preset(self.ui["preset"] + (1 if btn == "r2" else -1))
+            self.step_preset(1 if btn == "r2" else -1)
             return
         params = self.page_params()
         sel = self.sel[self.page] = clamp(self.sel[self.page], 0, len(params) - 1)
@@ -1839,7 +2218,7 @@ class App:
                 if p.scope == "ui":
                     self.save_settings()
                 else:
-                    self.presets_dirty = self.presets_dirty or time.time()
+                    self.mark_edited(p.key)
         elif btn == "b" and PAGES[self.page] in FX_PAGES and p.key in CC_TARGETS:
             key = p.key
             self.learn = key
@@ -1855,10 +2234,13 @@ class App:
                 self.last_input = "keyboard"
                 mods = pygame.key.get_mods()
                 if mods & (pygame.KMOD_CTRL | pygame.KMOD_META):
-                    if ev.key == pygame.K_s:
-                        self.save_presets(toast=True)
+                    if ev.key == pygame.K_s and self.dialog is None:
+                        self.start_save()
                     elif ev.key == pygame.K_q:
                         self.running = False
+                    continue
+                if self.dialog is not None:
+                    self.dialog_key(ev)
                     continue
                 sc = ev.scancode
                 if sc in self.key_map and self.key_map[sc] not in self.held:
@@ -1976,7 +2358,7 @@ class App:
             L.frame(xr - w, 1, w, 11)
             L.text(xr - w + 3, 3, tag)
         xr -= w + 4
-        xr -= L.rtext(xr, 3, f"P{self.ui['preset'] + 1}") + 4
+        xr -= L.rtext(xr, 3, f"P{self.ui['preset']}{'*' if self.edited else ''}") + 4
         # tempo blink: quarter notes when synced, otherwise the delay time
         p = self.p
         bpm = self.bpm() or (p["tempo"] if int(p["dly_sync"]) or int(p["mod_sync"]) else None)
@@ -2152,7 +2534,7 @@ class App:
         elif par:
             msg = f"SPLIT  {f_bal(p['balance']).upper()}  SPREAD {p['spread'] * 100:.0f}%"
         else:
-            msg = f"P{self.ui['preset'] + 1} {self.preset_name()}"
+            msg = f"P{self.ui['preset']} {self.preset_name()}"
         L.ctext(x + w // 2, y + h - 18, msg)
         info = f"WIDTH {p['owidth'] * 100:.0f}%" + ("   FREEZE ON" if p["freeze"] else "")
         L.ctext(x + w // 2, y + h - 8, info)
@@ -2356,10 +2738,9 @@ class App:
             yy = ey + 12 + i * 12
             lw = L.text(x + 1, yy, k)
             L.rtext(x + w - 2, yy, L.fit(v, w - lw - 8))
-        for i, line in enumerate(["PRESETS SAVE THEMSELVES. START SAVES NOW.", "B ON AN FX VALUE: MIDI LEARN.",
-                                  "PROGRAM CHANGE 0-15 PICKS THE PRESET.", "* = MOVED BY A MIDI CC.",
-                                  "TAP SELECT: FREEZE DELAY AND REVERB."]):
-            L.text(3, 125 + i * 11, line)
+        for i, line in enumerate(["START: SAVE TO A USER SLOT (16-127).", "B ON AN FX VALUE: MIDI LEARN.",
+                                  "PROGRAM CHANGE 0-127 PICKS THE PRESET.", "P16* = CHANGED, NOT SAVED YET."]):
+            L.text(3, 139 + i * 11, line)
 
     def draw_overlays(self):
         L = self.lcd
@@ -2382,13 +2763,13 @@ class App:
             title, rows = "CONTROLS", [("UP / DOWN", "SELECT"), ("LEFT / RIGHT", "CHANGE VALUE"), ("HOLD Y", "FINE ADJUST"),
                                         ("TAP Y", "TAP TEMPO"), ("X", "ON / BYPASS"), ("TAP SELECT", "FREEZE"),
                                         ("A", "STEP A SETTING"), ("B", "MIDI LEARN"), ("L1 / R1", "PAGE"),
-                                        ("L2 / R2", "PRESET"), ("START", "SAVE"), ("SELECT+START", "QUIT"),
+                                        ("L2 / R2", "PRESET"), ("START", "SAVE AS"), ("SELECT+START", "QUIT"),
                                         ("VOLUME", "OUTPUT VOLUME")]
         else:
             title, rows = "KEYBOARD", [("UP / DOWN", "SELECT"), ("LEFT / RIGHT", "VALUE (SHIFT FINE)"), ("T", "TAP TEMPO"),
                                         ("SPACE", "ON / BYPASS"), ("F", "FREEZE"), ("Z / ENTER", "STEP A SETTING"),
                                         ("X / ESC", "MIDI LEARN"), ("[ ]", "PAGE"), (", .", "PRESET"),
-                                        ("CTRL+S / Q", "SAVE / QUIT")]
+                                        ("CTRL+S / Q", "SAVE AS / QUIT")]
         L.text(2, 18, title)
         L.rtext(254, 18, "RELEASE TO CLOSE")
         L.hline(0, 28, LCD_W, dotted=True)
@@ -2402,16 +2783,13 @@ class App:
         self.draw_header()
         {"FX": self.draw_chain, "CMP": self.draw_cmp, "AMP": self.draw_amp, "MOD": self.draw_mod, "DLY": self.draw_dly,
          "REV": self.draw_rev, "I/O": self.draw_io, "SET": self.draw_set}[PAGES[self.page]]()
+        if self.dialog is not None:
+            self.draw_dialog()
         self.draw_overlays()
         self.present()
 
-    def preset_name(self, i=None):
-        i = self.ui["preset"] if i is None else i
-        return PRESET_NAMES[i] if i < len(PRESET_NAMES) else f"USER {i + 1}"
-
     def toggle_freeze(self):
         self.p["freeze"] = 0 if self.p["freeze"] else 1
-        self.presets_dirty = self.presets_dirty or time.time()
         self.show_toast("FREEZE" if self.p["freeze"] else "FREEZE OFF", 1.0)
 
     def frozen_tag(self, xr, y):
@@ -2555,8 +2933,6 @@ class App:
             self.engine.refresh()
             self.track_glitch()
             now = time.time()
-            if self.presets_dirty and now - self.presets_dirty > 2.0:
-                self.save_presets()
             if self.dirty or n_held != len(self.held) or now - last_draw >= 1 / fps:
                 self.draw()
                 self.dirty = False

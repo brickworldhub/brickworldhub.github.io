@@ -1,5 +1,38 @@
 # BrickAmbientFX (Sarta Edition) - changes
 
+## 1.2.0 - 2026-11-28
+- Presets you can keep (tested as 1.2.0 beta 1 and beta 2). 128 presets, numbered 0-127 like MIDI program change.
+  0-15 are the factory presets and are never overwritten. 16-127 are your slots: they start as INIT (all effects off).
+- Change any preset as you like: the changes stay until you save them. P16* (with a star) = changed, not saved.
+- START (or SET > Save as): choose a slot from 16 to 127, give it a name, save. Saving on a different slot that
+  already has a preset asks before it overwrites it.
+- Changing preset with L2/R2 when the preset has changes asks: save first, don't save, or cancel.
+  MIDI program change changes at once (no question while you play).
+- SET > Clear slot: puts a user slot back to INIT (asks twice). SET > Reset is gone (factory presets stay as they are).
+- Your saved presets are in brickambientfx/user_presets.json, so an update never overwrites them.
+- From 1.1 or older: presets you had changed are copied to slots 16 and up, with their names
+  (the old presets.json is kept as presets_old.json).
+- Bypass (X) and freeze don't count as changes.
+
+## 1.2.0 beta 2 - 2026-11-28 (test version)
+- Presets are numbered 0-127, the same as MIDI program change. Factory presets: 0-15. Your slots: 16-127.
+  Presets saved with beta 1 keep their place (beta 1 counted from 1: they move down by one number).
+
+## 1.2.0 beta 1 - 2026-11-28 (test version)
+- Presets you can keep: 128 slots. 0-15 are the factory presets and are never overwritten.
+  16-127 are your slots: they start as INIT (all effects off).
+- Change any preset as you like: the changes stay until you save them. P16* (with a star) = changed, not saved.
+- START (or SET > Save as): choose a slot from 16 to 127, give it a name, save. Saving on a slot that
+  already has a preset asks before it overwrites it.
+- Changing preset with L2/R2 when the preset has changes asks: save first, don't save, or cancel.
+  MIDI program change changes at once (no question while you play).
+- SET > Clear slot: puts a user slot back to INIT (asks twice). SET > Reset is gone (factory presets stay as they are).
+- MIDI program change 0-127 = presets 0-127.
+- Your saved presets are in brickambientfx/user_presets.json, so an update never overwrites them.
+- From 1.1 or older: presets you had changed are copied to slots 16 and up, with their names
+  (the old presets.json is kept as presets_old.json).
+- Bypass (X) and freeze don't count as changes.
+
 ## 1.1.0 - 2026-11-28
 - Same as 1.1.0 beta 1 (tested on the Brick and the RG40XXV), plus: on test versions the SET page also shows BETA,
   and the Brick is also found by its joystick name.
