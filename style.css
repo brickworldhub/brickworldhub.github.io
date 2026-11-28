@@ -112,3 +112,10 @@ span.btn[aria-disabled="true"]{cursor:default}
   .feature,.product-body{padding:22px}
   .ws-spec{padding:20px}
 }
+
+.compat{border:1px solid var(--line);border-radius:4px;padding:20px 24px;margin:0 0 32px;max-width:640px}
+.compat h3{font-family:'Doto',monospace;font-weight:900;color:var(--accent);font-size:22px;margin:0 0 12px}
+.compat dl{display:grid;grid-template-columns:auto 1fr;gap:6px 20px;margin:0 0 10px}
+.compat dt{color:var(--muted)}
+.compat dd{margin:0}
+.compat .small{margin:0}
