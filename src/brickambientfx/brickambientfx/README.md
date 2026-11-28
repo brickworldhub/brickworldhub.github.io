@@ -1,4 +1,4 @@
-# BrickAmbientFX v1.1.0 - Sarta Edition
+# BrickAmbientFX v1.2.0 - Sarta Edition
 
 An ambient stereo multi-effect for the TrimUI Brick and the Anbernic RG40XXV (KNULLI). It is built on BrickFX 0.2.2 and takes its idea
 from the Zoom Neurig: compressor, amp and cabinet, modulation, delay and reverb, serial or split routing, stereo out
@@ -82,21 +82,26 @@ FX page) and the dry sound is back at full level at once. Turn it on again durin
 | B | MIDI learn on the selected setting |
 | L1 / R1 | page |
 | L2 / R2 | preset |
-| START | save now |
+| START | save the preset to a user slot (16-127) |
 | SELECT + START | quit |
 | volume buttons | output volume |
 
 Keyboard (desktop test): arrows, Z/Enter = A, X/Esc = B, Space = bypass, F = freeze, T = tap, [ ] = page, , . = preset,
-Tab = help, Ctrl+S save, Ctrl+Q quit.
+Tab = help, Ctrl+S save as, Ctrl+Q quit.
 
 ## Presets
 
-16 presets, they save themselves (2 s after a change). Reset on the SET page brings one back to factory.
-MIDI program change 0-15 picks the preset. A MIDI CC can move any setting, plus On/bypass, Tap and Freeze.
+128 slots, numbered 0-127 like MIDI program change. 0-15 are the factory presets and never change. 16-127 are yours: empty slots are INIT (all effects off).
+Change any preset as you like: the changes stay until you save. P16* (with a star) = changed, not saved.
+START (or SET > Save as) saves to a slot from 16 to 127, with a name. L2 / R2 on a changed preset asks first:
+save, don't save or cancel. SET > Clear slot puts a user slot back to INIT (asks twice).
+Your presets are in user_presets.json, so an update never overwrites them.
+MIDI program change 0-127 picks preset 0-127 (at once, no question). A MIDI CC can move any setting (MIDI learn
+works on the effect pages; Freeze included).
 
-1 Sarta Cloud, 2 Shimmer Sky, 3 Tape Dreams, 4 Swell Hall, 5 Reverse Rain, 6 Bloom Pad, 7 Glitch Garden,
-8 Dual Echoes, 9 Slow Jet, 10 Tremolo Waves, 11 Lo-fi Radio, 12 Crunch Space, 13 Octave Climb, 14 Phase Drift,
-15 Split World, 16 Clean Room.
+0 Sarta Cloud, 1 Shimmer Sky, 2 Tape Dreams, 3 Swell Hall, 4 Reverse Rain, 5 Bloom Pad, 6 Glitch Garden,
+7 Dual Echoes, 8 Slow Jet, 9 Tremolo Waves, 10 Lo-fi Radio, 11 Crunch Space, 12 Octave Climb, 13 Phase Drift,
+14 Split World, 15 Clean Room.
 
 ## Engine
 
