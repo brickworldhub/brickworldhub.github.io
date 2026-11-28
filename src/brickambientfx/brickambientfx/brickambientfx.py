@@ -57,13 +57,44 @@ import pygame
 
 APP_NAME = "BRICKAMBIENTFX"
 EDITION = "SARTA EDITION"
-VERSION = "1.0.2"
+VERSION = "1.1.0"
+BETA = ""                 # e.g. "BETA 1" for a test version, "" for a final release
 SR = 48000
 BLOCK = 128                     # native processing block: 2.7 ms
 SCREEN_W, SCREEN_H = 1024, 768
 SWAP_AB = False
 ON_DEVICE = os.path.isdir("/userdata/roms")
 HERE = os.path.dirname(os.path.abspath(__file__))
+DEVICES_DIR = os.path.join(HERE, "devices")
+
+
+def _read_model():
+    for f in ("/proc/device-tree/model", "/sys/firmware/devicetree/base/model"):
+        try:
+            with open(f) as fh:
+                return fh.read().strip("\x00\n ")
+        except OSError:
+            pass
+    return ""
+
+
+def detect_device():
+    """Which console we run on: a profile name from devices/ ("brick", "rg40xxv") or "" for anything else.
+    BAFX_DEVICE=<name> forces one (desktop tests). The joystick name is checked again once pygame is up."""
+    forced = os.environ.get("BAFX_DEVICE", "").strip().lower()
+    if forced:
+        return forced
+    model = _read_model().lower().replace("-", "").replace(" ", "")
+    if "rg40xxv" in model:
+        return "rg40xxv"
+    if "brick" in model or "trimui" in model:
+        return "brick"
+    return "brick" if ON_DEVICE else ""
+
+
+DEVICE = detect_device()
+DEVICE_NAME = ""
+DEVICE_SCREEN = None             # (w, h) from the device profile
 CONFIG_FILE = os.path.join(HERE, "controls.json")
 SETTINGS_FILE = os.path.join(HERE, "settings.json")
 PRESETS_FILE = os.path.join(HERE, "presets.json")
@@ -779,7 +810,7 @@ class Midi:
 # ----------------------------------------------------------------------------- dot-matrix LCD (from BrickSampler)
 # Dot-matrix LCD look: one orange on a very dark orange glass, 256x192 dots shown 4 px per dot.
 # Everything is drawn into a small boolean grid; compose() turns it into dots with a few C-speed blits.
-LCD_W, LCD_H, DOT = 256, 192, 4
+LCD_W, LCD_H, DOT = 256, 192, 4       # DOT is set again from the screen size before the LCD is built
 LCD_BG = (30, 10, 2)          # glass
 LCD_GHOST = (52, 20, 5)       # unlit dots, just visible
 LCD_LIT = (255, 138, 36)      # lit dots
@@ -1108,15 +1139,37 @@ class App:
             except Exception:
                 pass
         self._open_pads()
+        global DOT
         fullscreen = args.fullscreen or ON_DEVICE
-        self.scale = 1.0 if fullscreen else args.scale
-        size = (SCREEN_W, SCREEN_H) if fullscreen else (int(SCREEN_W * self.scale), int(SCREEN_H * self.scale))
-        self.window = pygame.display.set_mode(size, pygame.FULLSCREEN if fullscreen else 0)
+        if args.size:
+            size = tuple(args.size)
+            self.window = pygame.display.set_mode(size, pygame.FULLSCREEN if fullscreen else 0)
+        elif fullscreen:
+            # known console: its own screen size (1024x768 Brick, 640x480 RG40XXV); unknown: whatever the screen is
+            self.window = pygame.display.set_mode(DEVICE_SCREEN or (0, 0), pygame.FULLSCREEN)
+            if self.window.get_size()[0] < 200:          # odd driver answer: fall back to the old fixed size
+                self.window = pygame.display.set_mode((SCREEN_W, SCREEN_H), pygame.FULLSCREEN)
+        else:
+            self.window = pygame.display.set_mode((int(SCREEN_W * args.scale), int(SCREEN_H * args.scale)))
         pygame.display.set_caption("BrickAmbientFX - Sarta Edition")
         if fullscreen:
             pygame.mouse.set_visible(False)
-        self.surf = pygame.Surface((SCREEN_W, SCREEN_H)) if self.scale != 1.0 else self.window
-        print(f"video: driver {pygame.display.get_driver()}, window {self.window.get_size()}", flush=True)
+        ww, wh = self.window.get_size()
+        # LCD dot size: the biggest whole number of pixels per dot that fits, so every dot stays sharp.
+        # 1024x768 -> 4 px (as before). 640x480 -> 2 px (512x384), then scaled up by 1.25 to fill the screen.
+        DOT = max(1, min(4, int(min(ww / LCD_W, wh / LCD_H))))
+        lw, lh = LCD_W * DOT, LCD_H * DOT
+        if (lw, lh) == (ww, wh):
+            self.surf, self.view = self.window, None
+        else:
+            self.surf = pygame.Surface((lw, lh))
+            k = min(ww / lw, wh / lh)
+            self.view = pygame.Rect(0, 0, int(lw * k), int(lh * k))
+            self.view.center = (ww // 2, wh // 2)
+        self.scale = 1.0 if self.view is None else self.view.width / lw
+        print(f"video: driver {pygame.display.get_driver()}, window {self.window.get_size()}, device {DEVICE or 'unknown'}"
+              f"{' (' + DEVICE_NAME + ')' if DEVICE_NAME else ''}, dot {DOT} px, view {self.view.size if self.view else 'direct'}",
+              flush=True)
 
         self._lcds = {}
         self.load_settings()
@@ -1209,8 +1262,8 @@ class App:
             xs = 14 + int(i * (seg_w + 4))
             (L.fill if i < n else L.frame)(xs, 138, int(seg_w), 9)
         L.ctext(128, 156, label)
-        L.text(2, 183, "TRIMUI BRICK / KNULLI" if ON_DEVICE else "DESKTOP TEST BUILD")
-        L.rtext(254, 183, f"V{VERSION}")
+        L.text(2, 183, (DEVICE_NAME.upper() + " / KNULLI") if ON_DEVICE else "DESKTOP TEST BUILD")
+        L.rtext(254, 183, f"V{VERSION} {BETA}".strip())
         self.present(full=True)
         pygame.event.pump()
 
@@ -1219,7 +1272,11 @@ class App:
         if not rects:
             return
         if self.surf is not self.window:
-            pygame.transform.smoothscale(self.surf, self.window.get_size(), self.window)
+            if self.view.size == self.window.get_size():
+                pygame.transform.smoothscale(self.surf, self.view.size, self.window)
+            else:
+                self.window.fill((0, 0, 0))
+                self.window.blit(pygame.transform.smoothscale(self.surf, self.view.size), self.view)
             pygame.display.flip()
         elif full:
             pygame.display.flip()
@@ -1240,6 +1297,9 @@ class App:
                 print("pad open failed:", e)
         for j in self.joysticks:
             print(f"input: joystick {j.get_name()!r} buttons={j.get_numbuttons()}", flush=True)
+        names = [j.get_name() for j in self.joysticks] + [c.name for c in self.controllers if hasattr(c, "name")]
+        if names:
+            match_joystick(names)
 
     def make_lcd(self):
         name = PALETTE_NAMES[self.ui["display"]]
@@ -2269,7 +2329,7 @@ class App:
             lw = L.text(x + 1, yy, k)
             L.rtext(x + w - 2, yy, L.fit(v, w - lw - 8))
         err = self.engine.text("eng_cap_error") if self.engine.threaded and not s["cap_open"] else ""
-        lines = [L.fit("IN: " + err, 250), ""] if err else ["USB AUDIO IN, BRICK JACK OUT.", "AUTO TAKES THE FIRST USB CARD"]
+        lines = [L.fit("IN: " + err, 250), ""] if err else ["USB AUDIO IN, JACK OUT.", "AUTO TAKES THE FIRST USB CARD"]
         for i, line in enumerate(lines):
             L.text(3, 166 + i * 11, line)
 
@@ -2288,7 +2348,7 @@ class App:
         L.text(x, ey, "ENGINE")
         L.hline(x + L.width("ENGINE") + 2, ey + 6, w - L.width("ENGINE") - 2, dotted=True)
         s = self.engine.s
-        rows = [("VERSION", f"{VERSION} SARTA"), ("DSP", "NATIVE C"), ("BLOCK", f"{BLOCK} FR"),
+        rows = [("VERSION", f"{VERSION} {BETA or 'SARTA'}"), ("DSP", "NATIVE C"), ("BLOCK", f"{BLOCK} FR"),
                 ("REALTIME", "YES" if s["rt"] else "NO") if self.engine.threaded else ("OUTPUT", "SDL"),
                 ("MIDI", ", ".join(self.midi.devices) or "NONE"),
                 ("CLOCK", f"{self.midi.clock_bpm:.1f} BPM" if self.midi.clock_running() else "-")]
@@ -2527,8 +2587,63 @@ ALSA_DEVICE = "default"
 RAW_JOYSTICK = None
 
 
-def load_config():
+def load_device_profile(name):
+    """Buttons of a known console, from devices/<name>.json. Returns the profile dict ({} if none)."""
+    global JOY_BUTTONS, RAW_JOYSTICK, SWAP_AB, DEVICE_NAME, DEVICE_SCREEN
+    if not name:
+        return {}
+    path = os.path.join(DEVICES_DIR, name + ".json")
+    try:
+        with open(path) as f:
+            prof = json.load(f)
+    except Exception as e:
+        print(f"device: no profile for {name!r} ({e})", flush=True)
+        return {}
+    DEVICE_NAME = prof.get("name", name)
+    scr = prof.get("screen")
+    DEVICE_SCREEN = tuple(int(v) for v in scr) if isinstance(scr, list) and len(scr) == 2 else None
+    jb = prof.get("joy_buttons")
+    if isinstance(jb, dict):
+        JOY_BUTTONS = {int(k): v for k, v in jb.items()}
+    if "raw_joystick" in prof:
+        RAW_JOYSTICK = bool(prof["raw_joystick"])
+    SWAP_AB = bool(prof.get("swap_ab", SWAP_AB))
+    print(f"device: {name} ({DEVICE_NAME}), buttons from devices/{name}.json", flush=True)
+    return prof
+
+
+def match_joystick(names):
+    """Pick a profile from the joystick name when the model file said nothing useful."""
+    global DEVICE
+    if not os.path.isdir(DEVICES_DIR):
+        return
+    for fn in sorted(os.listdir(DEVICES_DIR)):
+        if not fn.endswith(".json"):
+            continue
+        try:
+            with open(os.path.join(DEVICES_DIR, fn)) as f:
+                prof = json.load(f)
+        except Exception:
+            continue
+        keys = [k.lower() for k in prof.get("joystick_names", [])]
+        if any(k in n.lower() for k in keys for n in names):
+            name = fn[:-5]
+            if name != DEVICE:
+                print(f"device: joystick {names} -> {name} (model said {DEVICE or 'nothing'})", flush=True)
+                DEVICE = name
+                load_device_profile(name)
+                load_config(user_only=True)
+            return
+
+
+def load_config(user_only=False):
+    """controls.json: general settings, and joy_buttons only if the user added them (they win over devices/)."""
     global SWAP_AB, JOY_BUTTONS, AUDIO_BACKEND, ALSA_DEVICE, RAW_JOYSTICK
+    if not user_only:
+        load_device_profile(DEVICE)
+    for k, v in VOLUME_BUTTONS.items():
+        if k not in JOY_BUTTONS and v not in JOY_BUTTONS.values():
+            JOY_BUTTONS[k] = v
     if not os.path.exists(CONFIG_FILE):
         return
     try:
@@ -2542,15 +2657,16 @@ def load_config():
         jb = cfg.get("joy_buttons")
         if isinstance(jb, dict):
             JOY_BUTTONS = {int(k): v for k, v in jb.items()}
-        for k, v in VOLUME_BUTTONS.items():
-            JOY_BUTTONS.setdefault(k, v)
+            for k, v in VOLUME_BUTTONS.items():
+                JOY_BUTTONS.setdefault(k, v)
+            print("config: joy_buttons from controls.json (your own map wins)", flush=True)
         print("config:", cfg, flush=True)
     except Exception as e:
         print("controls.json ignored:", e, flush=True)
 
 
 def main():
-    print(f"BrickAmbientFX {VERSION} ({EDITION}) starting: python {sys.version.split()[0]}, pygame {pygame.version.ver}, "
+    print(f"BrickAmbientFX {VERSION}{' ' + BETA if BETA else ''} ({EDITION}) starting: python {sys.version.split()[0]}, pygame {pygame.version.ver}, "
           f"numpy {np.__version__}, device={ON_DEVICE}", flush=True)
     load_config()
     ap = argparse.ArgumentParser(description="BrickAmbientFX")
@@ -2558,6 +2674,7 @@ def main():
     ap.add_argument("--fps", type=int, default=0)
     ap.add_argument("--fullscreen", action="store_true")
     ap.add_argument("--debug-input", action="store_true", help="show button numbers as you press them")
+    ap.add_argument("--size", type=int, nargs=2, default=None, help="window size, e.g. 640 480 (desktop tests)")
     args = ap.parse_args()
     faulthandler.enable()
     faulthandler.dump_traceback_later(30, exit=True)

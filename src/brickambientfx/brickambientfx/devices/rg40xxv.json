@@ -1,0 +1,9 @@
+{
+ "name": "Anbernic RG40XXV",
+ "joystick_names": ["RG40XX-V"],
+ "screen": [640, 480],
+ "raw_joystick": true,
+ "swap_ab": false,
+ "joy_buttons": {"3": "a", "4": "b", "6": "x", "5": "y", "7": "l1", "8": "r1", "13": "l2", "14": "r2", "9": "select", "10": "start", "2": "vol_up", "1": "vol_down"},
+ "notes": "From BrickCheck 0.1.0 on a tester's RG40XXV (2026-11-26). D-pad = hat 0, stick = axes 0/1, MENU = 11, stick click = 12."
+}
