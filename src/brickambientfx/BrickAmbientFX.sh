@@ -1,5 +1,5 @@
 #!/bin/sh
-# BrickAmbientFX (Sarta Edition) launcher for KNULLI (TrimUI Brick).
+# BrickAmbientFX (Sarta Edition) launcher for KNULLI (TrimUI Brick, Anbernic RG40XXV).
 # Lives in /userdata/roms/ports/ next to the brickambientfx/ folder.
 
 DIR="$(dirname "$(readlink -f "$0")")/brickambientfx"
@@ -14,6 +14,7 @@ SYNCER=$!
 {
   echo "=== BrickAmbientFX $(date)"
   uname -a
+  echo "model: $(tr -d '\0' < /proc/device-tree/model 2>/dev/null)"
   echo "python: $(command -v python3)"
   python3 --version
   echo "aplay: $(command -v aplay)  arecord: $(command -v arecord)"

@@ -1,6 +1,6 @@
-# BrickAmbientFX v1.0.2 - Sarta Edition
+# BrickAmbientFX v1.1.0 - Sarta Edition
 
-An ambient stereo multi-effect for the TrimUI Brick (KNULLI). It is built on BrickFX 0.2.2 and takes its idea
+An ambient stereo multi-effect for the TrimUI Brick and the Anbernic RG40XXV (KNULLI). It is built on BrickFX 0.2.2 and takes its idea
 from the Zoom Neurig: compressor, amp and cabinet, modulation, delay and reverb, serial or split routing, stereo out
 and presets. For ambient music the delay, reverb and modulation go much further than in BrickFX.
 
@@ -108,4 +108,10 @@ On a PC (Linux) the app plays a built-in test sound through the chain: `python3 
 Licence: GPL-3.0-or-later (see LICENSE). Made by Alessandro Pietrosanti, part of BrickWorld (brickworldhub.com).
 Bundled NumPy (vendor_numpy.zip) is under its own BSD licence (inside the zip).
 
-TrimUI and Brick are trademarks of their owners. BrickWorld is not affiliated with TrimUI.
+TrimUI, Brick, Anbernic and RG40XXV are trademarks of their owners. BrickWorld is not affiliated with TrimUI or Anbernic.
+
+## Consoles
+The app finds the console by itself and loads its buttons from devices/<console>.json
+(brick.json: TrimUI Brick, 1024x768; rg40xxv.json: Anbernic RG40XXV, 640x480).
+To use your own button numbers, add "joy_buttons" to controls.json: it wins over devices/.
+The "debug input" launcher shows the number of every button you press.

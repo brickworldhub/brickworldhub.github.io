@@ -1,13 +1,17 @@
-BrickAmbientFX v1.0.2 (Sarta Edition) - TrimUI Brick (KNULLI)
+BrickAmbientFX v1.1.0 (Sarta Edition) - TrimUI Brick and Anbernic RG40XXV (KNULLI)
 
 1. Copy everything in this folder (BrickAmbientFX.sh, the .keys files and the
-   brickambientfx folder) to roms/ports on the SD card. It sits next to
-   BrickFX and BrickSampler and does not touch them.
+   brickambientfx folder) to roms/ports on the SD card. If an older version is
+   there, copy over it (your presets and settings stay).
 2. Connect a USB audio device (a synth with USB audio or an audio interface)
-   to the Brick's USB-C port.
-   Connect the Brick's headphone jack to your audio interface.
+   to the console's USB-C port.
+   Connect the console's headphone jack to your audio interface.
 3. Start BrickAmbientFX from Ports. The first start unpacks NumPy (a few seconds).
 
+The app finds the console by itself and uses its screen and buttons.
 Tap SELECT to freeze delay and reverb. Hold SELECT for the controls.
 SELECT + START closes the app.
 If something goes wrong, brickambientfx/log.txt says why.
+
+RG40XXV: the USB-C port is the only port, so the console can't charge while a
+USB card is plugged in (unless you use a powered hub). Charge it first.

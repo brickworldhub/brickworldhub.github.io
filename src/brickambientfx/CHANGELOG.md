@@ -1,5 +1,17 @@
 # BrickAmbientFX (Sarta Edition) - changes
 
+## 1.1.0 - 2026-11-28
+- Same as 1.1.0 beta 1 (tested on the Brick and the RG40XXV), plus: on test versions the SET page also shows BETA,
+  and the Brick is also found by its joystick name.
+
+## 1.1.0 beta 1 - 2026-11-26 (test version)
+- Now also runs on the Anbernic RG40XXV (KNULLI). The app finds the console by itself (device tree model,
+  then the joystick name) and loads its buttons from brickambientfx/devices/<console>.json.
+- Screen: drawn at the console's own size. 640x480: 2 px per LCD dot, scaled to fill the screen. The Brick
+  stays exactly as before (1024x768, 4 px per dot).
+- controls.json no longer holds the button map. If you add "joy_buttons" to it, your map still wins.
+- log.txt: console found, screen size, dot size.
+
 ## 1.0.2 - 2026-11-18
 - USB cards with the record input switched off (for example a line input that starts [off] at 0% on the Brick):
   when a card is opened, its capture switches are turned on and capture volumes left at 0% are set to 0 dB.
