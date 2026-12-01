@@ -1,4 +1,4 @@
-# BrickAmbientFX v1.2.0 - Sarta Edition
+# BrickAmbientFX v1.3.0 - Sarta Edition
 
 An ambient stereo multi-effect for the TrimUI Brick and the Anbernic RG40XXV (KNULLI). It is built on BrickFX 0.2.2 and takes its idea
 from the Zoom Neurig: compressor, amp and cabinet, modulation, delay and reverb, serial or split routing, stereo out
@@ -59,6 +59,31 @@ FX page) and the dry sound is back at full level at once. Turn it on again durin
 - STATUS > DEVICE shows which one is open, as "USB n IN m". log.txt has the full details and, 2 s after opening,
   the real input level of each channel.
 
+## PLAY page
+
+The first page (the play sign in the top bar, L1 from I/O). Play the effects with the D-pad while you play your
+instrument. The moves never change your preset: when you let go, everything glides back.
+
+- A big oscilloscope of the output, left and right.
+- **Hold Up**: cuts the lows (a filter after the whole chain). **Hold Down**: cuts the highs.
+  The longer you hold, the further it goes (about 1 second to the end).
+- **Hold Left / Right**: plays the effect shown at the top right. **A** chooses it:
+  - CMP: less / more compression
+  - AMP: less / more gain
+  - MOD: slower / faster and deeper
+  - DLY: less / more feedback (right goes to the edge of self-oscillation)
+  - REV: less mix / bloom (longer tail and more mix)
+- **X**: tuner. Note, needle (-50 to +50 cents) and Hz. Left / Right change Ref A (430-450 Hz, 440 to start),
+  A mutes the output while you tune. X again goes back.
+- **Pedals (MIDI)**: on the PLAY page press B, then an arrow (or X for the tuner), then press or move the pedal.
+  A footswitch (127 pressed, 0 let go) works like holding the arrow; an expression pedal sets the move directly,
+  like a wah. Pedals work on every page. The Brick and the RG40XXV have one USB-C port: for an audio interface
+  and a USB MIDI pedalboard together use a powered USB hub, or an audio interface with a MIDI input.
+- **MIDI joystick** (for example the joystick of a small MIDI keyboard): on the PLAY page press B, then A, move the
+  joystick left and right, then up and down. Each axis needs one CC with the centre at 64 (pitch bend works too).
+  The sound follows the joystick; at the centre nothing moves. While learning, the screen shows what arrives.
+- Arrow-key pedals (page turners) should work too: they work like the D-pad.
+
 ## FX page (routing)
 
 - **Routing**: Serial (delay into reverb) or Split (delay and reverb side by side, both fed by the same signal).
@@ -75,11 +100,11 @@ FX page) and the dry sound is back at full level at once. Turn it on again durin
 | Up / Down | choose a setting |
 | Left / Right | change it (hold Y for fine steps) |
 | A | step through a setting with options |
-| X | on / bypass (with Trails the tails keep ringing) |
+| X | on / bypass (with Trails the tails keep ringing); tuner on the PLAY page |
 | tap SELECT | FREEZE on / off |
 | hold SELECT | show the controls |
 | tap Y | tap tempo |
-| B | MIDI learn on the selected setting |
+| B | MIDI learn on the selected setting (PLAY page: B, then an arrow or X) |
 | L1 / R1 | page |
 | L2 / R2 | preset |
 | START | save the preset to a user slot (16-127) |

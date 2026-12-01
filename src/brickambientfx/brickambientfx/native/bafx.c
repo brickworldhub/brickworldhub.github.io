@@ -11,6 +11,7 @@
  *              COMP -> AMP (+CAB) -> MOD -+-> DELAY  -+-> out         (routing PARALLEL: split into two paths,
  *                                         +-> REVERB -+                 balance and stereo spread between them)
  *              then output width (mid/side) and FREEZE on delay + reverb.
+ *              PLAY page (1.3.0): gestures on the settings of one effect, a filter after the chain, scope, tuner.
  *
  * Python only sends parameters and reads a status array; the audio threads never touch Python.
  * Build: see build.sh (zig cc cross-compiles for the Brick and Linux x86_64).
@@ -40,6 +41,9 @@
 #define PSSIZE 8192                /* pitch shifter line */
 #define PSMASK (PSSIZE - 1)
 #define MAXBLOCK 1024
+#define NTARGET 5                  /* PLAY targets: CMP, AMP, MOD, DLY, REV */
+#define SCOPE 4096                 /* scope: output frames kept for the app */
+#define TUNE_N 4096                /* tuner: 4096 samples at 12 kHz = 0.34 s */
 #define TWO_PI 6.283185307179586
 #define PI_F 3.14159265f
 
@@ -174,6 +178,29 @@ typedef struct {
     void *ph, *ch;
     char play_devs[256], cap_devs[512], play_dev[96], cap_dev[96], err[160], cap_err[160];
     unsigned char cbytes[MAXBLOCK * 16];   /* raw capture period: up to 1024 frames x 2 ch x 4 bytes */
+    /* PLAY page (1.3.0): the app sends gestures; the engine adds them to the stored settings (never to the preset) */
+    float pu[P_COUNT];                      /* settings as sent by the app; p = pu + gestures, every block */
+    volatile float perf_x_t[NTARGET], perf_y_t;   /* gesture targets -1..1 (x per effect, y = filter) */
+    float perf_x[NTARGET], perf_y;          /* smoothed, so steps from the app are never heard */
+    /* the moves themselves run here (every block), not in the app: the app's loop is too slow and uneven on
+     * the console (it also draws the screen), and its steps were heard as a click at the end of a move */
+    volatile float pw_want[4];              /* up, down, left, right: 0..1 */
+    volatile int pw_direct[4], pw_target, pw_on;  /* direct = pedal / joystick position (follow, 15 ms) */
+    float pw_amt[4];
+    float pw_rise, pw_fall;
+    float pf_ic1[2][2], pf_ic2[2][2];       /* performance filter state: [0] low-pass, [1] high-pass, per channel */
+    int pf_on;
+    float pf_mix;                           /* 0 = filter out of the path .. 1 = in: crossfade, so going in or out never clicks */
+    /* scope: the last SCOPE frames of the output */
+    float scope[SCOPE * 2];
+    volatile unsigned scope_w;
+    /* tuner: input (after gain and channels), low-passed and decimated by 4 */
+    volatile int tun_on, tun_mute;
+    float tun_buf[TUNE_N];
+    volatile unsigned tun_w;
+    Biquad tun_lp[2];
+    int tun_ph;
+    float tun_pk, mute_s;
 } Eng;
 
 static float clampf(float v, float lo, float hi) { return v < lo ? lo : v > hi ? hi : v; }
@@ -957,6 +984,9 @@ API Eng *eng_create(int sr, int block) {
     g->ratio = 1.0; g->rbase = 1.0; g->priming = 1; g->target = 512;
     g->cap_fmt_req = g->pend_fmt = 2; g->cap_rate_req = g->pend_rate = sr;
     for (int k = 0; k < 4; k++) g->cab[k].key[0] = -1;
+    memcpy(g->pu, g->p, sizeof(g->pu));
+    g->mute_s = 1.0f;
+    for (int c = 0; c < 2; c++) { bq_design(&g->tun_lp[c], BQ_LP, 4000.0f, 0.7071f, 0, (float)sr); }
     g->lp.key[0] = g->hp.key[0] = g->amp_pre.key[0] = g->amp_bass.key[0] = g->amp_mid.key[0] = g->amp_treb.key[0] = -1;
     pthread_mutex_init(&g->lock, NULL);
     return g;
@@ -964,8 +994,54 @@ API Eng *eng_create(int sr, int block) {
 
 API void eng_set_params(Eng *g, const float *p) {
     pthread_mutex_lock(&g->lock);
-    memcpy(g->p, p, sizeof(float) * P_COUNT);
+    memcpy(g->pu, p, sizeof(float) * P_COUNT);
     pthread_mutex_unlock(&g->lock);
+}
+
+/* PLAY page: target 0..4 = CMP, AMP, MOD, DLY, REV; x = left/right (-1..1) on that effect, y = up/down
+ * (-1..1) on the filter at the end of the chain. Every other target glides back to 0. */
+API void eng_perf(Eng *g, int target, float x, float y) {
+    g->pw_on = 0;
+    for (int k = 0; k < NTARGET; k++) g->perf_x_t[k] = k == target ? clampf(x, -1, 1) : 0.0f;
+    g->perf_y_t = clampf(y, -1, 1);
+}
+
+/* PLAY page moves, run by the engine: want = 0..1 for up, down, left, right; direct (bit per direction) =
+ * follow the value (pedal, joystick), otherwise go there in rise / fall seconds (held arrow / let go). */
+API void eng_perf_move(Eng *g, int target, const float *want, int direct, float rise, float fall) {
+    for (int d = 0; d < 4; d++) { g->pw_want[d] = clampf(want[d], 0, 1); g->pw_direct[d] = (direct >> d) & 1; }
+    g->pw_target = target < 0 ? 0 : target >= NTARGET ? NTARGET - 1 : target;
+    g->pw_rise = fmaxf(rise, 0.01f); g->pw_fall = fmaxf(fall, 0.01f);
+    g->pw_on = 1;
+}
+
+/* the moves as they are now (up, down, left, right), for the screen */
+API void eng_perf_amounts(Eng *g, float *out) { for (int d = 0; d < 4; d++) out[d] = g->pw_amt[d]; }
+
+/* the last n output frames, interleaved L R (n <= SCOPE); returns n */
+API int eng_scope(Eng *g, float *out, int n) {
+    if (n > SCOPE) n = SCOPE;
+    unsigned w = g->scope_w;
+    for (int i = 0; i < n; i++) {
+        unsigned k = (w - (unsigned)n + (unsigned)i) & (SCOPE - 1);
+        out[2 * i] = g->scope[2 * k]; out[2 * i + 1] = g->scope[2 * k + 1];
+    }
+    return n;
+}
+
+/* tuner: on = collect the input; mute = silence the output while tuning */
+API void eng_tuner(Eng *g, int on, int mute) {
+    if (on && !g->tun_on) { memset(g->tun_buf, 0, sizeof(g->tun_buf)); bq_reset(&g->tun_lp[0]); bq_reset(&g->tun_lp[1]); }
+    g->tun_mute = on && mute;
+    g->tun_on = on;
+}
+
+/* the last n tuner samples (12 kHz, mono); returns the sample rate */
+API int eng_tuner_read(Eng *g, float *out, int n) {
+    if (n > TUNE_N) n = TUNE_N;
+    unsigned w = g->tun_w;
+    for (int i = 0; i < n; i++) out[i] = g->tun_buf[(w - (unsigned)n + (unsigned)i) & (TUNE_N - 1)];
+    return g->sr / 4;
 }
 
 static void clear_tails(Eng *g) {
@@ -1078,7 +1154,109 @@ static void spill_block(Eng *g, Spill *s, int target, float *L, float *R, int n,
 
 static inline float dry_of(float mix) { return mix < 0.5f ? 1.0f : 2.0f * (1.0f - mix); }
 
+/* PLAY gestures on the settings of the target effect. x > 0 = right, x < 0 = left; all moves stay in range. */
+static void perf_apply(Eng *g) {
+    float *p = g->p;
+    float x;
+    x = g->perf_x[0];                       /* CMP: more / less compression */
+    if (fabsf(x) > 1e-4f) {
+        if (x > 0) { p[P_CMP_THR] = clampf(p[P_CMP_THR] - 30.0f * x, -60, 0); p[P_CMP_RATIO] = clampf(p[P_CMP_RATIO] * (1.0f + 4.0f * x), 1, 20); }
+        else { float a = -x; p[P_CMP_THR] = p[P_CMP_THR] + (0.0f - p[P_CMP_THR]) * a; p[P_CMP_RATIO] = 1.0f + (p[P_CMP_RATIO] - 1.0f) * (1.0f - a); }
+    }
+    x = g->perf_x[1];                       /* AMP: more / less gain */
+    if (fabsf(x) > 1e-4f) p[P_AMP_GAIN] = x > 0 ? p[P_AMP_GAIN] + (1.0f - p[P_AMP_GAIN]) * x : p[P_AMP_GAIN] * (1.0f + x);
+    x = g->perf_x[2];                       /* MOD: faster and deeper / slower */
+    if (fabsf(x) > 1e-4f) {
+        p[P_MOD_RATE] = clampf(p[P_MOD_RATE] * exp2f(2.0f * x), 0.05f, 20.0f);
+        if (x > 0) p[P_MOD_DEPTH] = p[P_MOD_DEPTH] + (1.0f - p[P_MOD_DEPTH]) * 0.6f * x;
+    }
+    x = g->perf_x[3];                       /* DLY: feedback up (to the edge of self-oscillation) / down */
+    if (fabsf(x) > 1e-4f) p[P_DLY_FB] = x > 0 ? p[P_DLY_FB] + (0.99f - p[P_DLY_FB]) * x : p[P_DLY_FB] * (1.0f + x);
+    x = g->perf_x[4];                       /* REV: longer tail and more mix (bloom) / less mix */
+    if (fabsf(x) > 1e-4f) {
+        if (x > 0) { p[P_REV_DECAY] = p[P_REV_DECAY] + (0.97f - p[P_REV_DECAY]) * x; p[P_REV_MIX] = p[P_REV_MIX] + (0.85f - p[P_REV_MIX]) * x * 0.7f; }
+        else p[P_REV_MIX] = p[P_REV_MIX] * (1.0f + x);
+    }
+}
+
+/* performance filter after the whole chain: y < 0 low-pass (20 kHz down to 200 Hz), y > 0 high-pass (20 Hz up to
+ * 2 kHz), no resonance. Two zero-delay state-variable filters in series, always both running while the gesture is away from
+ * rest (the one not in use sits at its open end, so it is transparent): no switching, no clicks. The cutoffs
+ * follow the smoothed gesture every 8 samples. At rest the filters are skipped; on the way back in, the
+ * low-pass starts from the current sample, so it does not jump from zero. */
+static inline float svf(float *ic1, float *ic2, float x, float a1, float a2, float a3, float k, int hp) {
+    float v3 = x - *ic2;
+    float v1 = a1 * *ic1 + a2 * v3;
+    float v2 = *ic2 + a2 * *ic1 + a3 * v3;
+    *ic1 = 2.0f * v1 - *ic1; *ic2 = 2.0f * v2 - *ic2;
+    return hp ? x - k * v1 - v2 : v2;
+}
+
+static void perf_filter(Eng *g, float *L, float *R, int n, float y0, float y1) {
+    int rest = fabsf(y0) < 0.001f && fabsf(y1) < 0.001f;
+    if (rest && g->pf_mix <= 0.0f) { g->pf_on = 0; return; }
+    if (!g->pf_on) {
+        memset(g->pf_ic1, 0, sizeof(g->pf_ic1)); memset(g->pf_ic2, 0, sizeof(g->pf_ic2));
+        g->pf_ic2[0][0] = L[0]; g->pf_ic2[0][1] = R[0];
+        g->pf_on = 1;
+    }
+    const float k = 1.4142f;                /* no resonance (Q 0.707): a resonant peak sweeping back gave a small bump */
+    float sr = (float)g->sr;
+    float la1 = 1, la2 = 0, la3 = 0, ha1 = 1, ha2 = 0, ha3 = 0;
+    /* even at rest the two filters shift the phase a little (most near 20 kHz): taking them out of the path at
+     * once would jump. So the filtered sound and the plain sound crossfade over 20 ms, both ways. */
+    float mix = g->pf_mix, mstep = 1.0f / (0.020f * sr), mt = rest ? 0.0f : 1.0f;
+    for (int i = 0; i < n; i++) {
+        if ((i & 7) == 0) {
+            float y = y0 + (y1 - y0) * (float)i / (float)n;
+            float fl = y < 0 ? 20000.0f * powf(0.01f, -y) : 20000.0f;
+            float fh = y > 0 ? 20.0f * powf(100.0f, y) : 20.0f;
+            fl = clampf(fl, 20.0f, 0.45f * sr);
+            float gl = tanf(PI_F * fl / sr), gh = tanf(PI_F * fh / sr);
+            la1 = 1.0f / (1.0f + gl * (gl + k)); la2 = gl * la1; la3 = gl * la2;
+            ha1 = 1.0f / (1.0f + gh * (gh + k)); ha2 = gh * ha1; ha3 = gh * ha2;
+        }
+        float l = svf(&g->pf_ic1[0][0], &g->pf_ic2[0][0], L[i], la1, la2, la3, k, 0);
+        float r = svf(&g->pf_ic1[0][1], &g->pf_ic2[0][1], R[i], la1, la2, la3, k, 0);
+        l = svf(&g->pf_ic1[1][0], &g->pf_ic2[1][0], l, ha1, ha2, ha3, k, 1);
+        r = svf(&g->pf_ic1[1][1], &g->pf_ic2[1][1], r, ha1, ha2, ha3, k, 1);
+        if (mix < mt) { mix += mstep; if (mix > mt) mix = mt; } else if (mix > mt) { mix -= mstep; if (mix < mt) mix = mt; }
+        float w = mix * mix * (3.0f - 2.0f * mix);
+        L[i] += (l - L[i]) * w; R[i] += (r - R[i]) * w;
+    }
+    g->pf_mix = mix;
+}
+
 static void fx_block(Eng *g, float *L, float *R, int n) {
+    /* PLAY moves: ramps here, every block; the shape is an S-curve, so a move starts and ends softly */
+    if (g->pw_on) {
+        float dt = (float)n / (float)g->sr, fol = 1.0f - expf(-dt / 0.015f);
+        float sh[4];
+        for (int d = 0; d < 4; d++) {
+            float w = g->pw_want[d], a = g->pw_amt[d];
+            if (g->pw_direct[d]) a += (w - a) * fol;
+            else if (w > a) { a += dt / g->pw_rise; if (a > w) a = w; }
+            else { a -= dt / g->pw_fall; if (a < w) a = w; }
+            if (fabsf(a) < 1e-6f) a = 0.0f;
+            g->pw_amt[d] = a;
+            sh[d] = g->pw_direct[d] ? a : a * a * (3.0f - 2.0f * a);
+        }
+        float x = sh[3] - sh[2], y = sh[0] - sh[1];
+        for (int k = 0; k < NTARGET; k++) g->perf_x_t[k] = k == g->pw_target ? x : 0.0f;
+        g->perf_y_t = y;
+    }
+    /* settings for this block = the app's settings + the PLAY gestures (lightly smoothed: target changes
+     * and pedal steps; the moves above are already smooth) */
+    float pc = 1.0f - expf(-(float)n / (0.012f * (float)g->sr));
+    for (int k = 0; k < NTARGET; k++) {
+        g->perf_x[k] += (g->perf_x_t[k] - g->perf_x[k]) * pc;
+        if (fabsf(g->perf_x[k]) < 1e-5f && g->perf_x_t[k] == 0.0f) g->perf_x[k] = 0.0f;
+    }
+    float pf_y0 = g->perf_y;
+    g->perf_y += (g->perf_y_t - g->perf_y) * pc;
+    if (fabsf(g->perf_y) < 1e-5f && g->perf_y_t == 0.0f) g->perf_y = 0.0f;
+    memcpy(g->p, g->pu, sizeof(g->p));
+    perf_apply(g);
     const float *p = g->p;
     float sr = (float)g->sr;
     /* input routing and gain */
@@ -1102,6 +1280,20 @@ static void fx_block(Eng *g, float *L, float *R, int n) {
         if (ar > pk1) pk1 = ar;
     }
     g->cfade = cf;
+    if (g->tun_on) {                        /* tuner: mono input, low-pass 4 kHz (4th order), every 4th sample */
+        unsigned w = g->tun_w;
+        float tpk = g->tun_pk * 0.95f;
+        for (int i = 0; i < n; i++) {
+            float m = 0.5f * (L[i] + R[i]);
+            m = bq_run(&g->tun_lp[1], 0, bq_run(&g->tun_lp[0], 0, m));
+            if (++g->tun_ph >= 4) {
+                g->tun_ph = 0;
+                g->tun_buf[w & (TUNE_N - 1)] = m; w++;
+                if (fabsf(m) > tpk) tpk = fabsf(m);
+            }
+        }
+        g->tun_w = w; g->tun_pk = tpk;
+    }
     g->in_pk[0] = fmaxf(g->in_pk[0] * 0.9f, pk0);
     g->in_pk[1] = fmaxf(g->in_pk[1] * 0.9f, pk1);
 
@@ -1200,13 +1392,16 @@ static void fx_block(Eng *g, float *L, float *R, int n) {
             for (int i = 0; i < n; i++) { L[i] = R[i] = 0; }
         }
     }
+    perf_filter(g, L, R, n, pf_y0, g->perf_y);
     float og0 = g->out_s, og1 = p[P_OUTGAIN];
+    float mt = g->tun_mute ? 0.0f : 1.0f, ms = g->mute_s;
     g->out_s = og1;
     float wd_t = clampf(p[P_WIDTH_OUT], 0, 2), wd = g->width_s;
     float opk0 = 0, opk1 = 0;
     for (int i = 0; i < n; i++) {
         float on = g->ON[i], wg = trails ? 1.0f : on;
-        float og = og0 + (og1 - og0) * (i + 1) / n;
+        ms += (mt - ms) * ramp;
+        float og = (og0 + (og1 - og0) * (i + 1) / n) * ms;
         wd += (wd_t - wd) * ramp;
         float l = L[i] * wg, r = R[i] * wg;
         float m = 0.5f * (l + r), s = 0.5f * (l - r) * wd;        /* output width: 0 mono, 1 as is, 2 extra wide */
@@ -1218,7 +1413,12 @@ static void fx_block(Eng *g, float *L, float *R, int n) {
         if (al > opk0) opk0 = al;
         if (ar > opk1) opk1 = ar;
     }
-    g->width_s = wd;
+    g->width_s = wd; g->mute_s = ms;
+    {
+        unsigned w = g->scope_w;
+        for (int i = 0; i < n; i++) { unsigned k = (w + (unsigned)i) & (SCOPE - 1); g->scope[2 * k] = L[i]; g->scope[2 * k + 1] = R[i]; }
+        g->scope_w = w + (unsigned)n;
+    }
     g->out_pk[0] = fmaxf(g->out_pk[0] * 0.9f, opk0);
     g->out_pk[1] = fmaxf(g->out_pk[1] * 0.9f, opk1);
 }
@@ -1317,7 +1517,7 @@ API int eng_pull(Eng *g, float *out, int n) {
 API void eng_set_target(Eng *g, int frames) { g->target = frames; }
 
 /* Status: see STATUS_KEYS in brickambientfx.py */
-#define NSTATUS 42
+#define NSTATUS 45
 API int eng_status(Eng *g, float *o, int max) {
     float s[NSTATUS] = {
         g->in_pk[0], g->in_pk[1], g->out_pk[0], g->out_pk[1], g->load,
@@ -1329,7 +1529,8 @@ API int eng_status(Eng *g, float *o, int max) {
         (float)g->cap_opens, (float)g->wpos, (float)g->nan_resets,
         g->cmp_gr_show, (float)g->gev, (float)g->glitch_count, g->frz_s, g->rv.tank_pk, (float)g->rv.tank_clip,
         (float)(g->sp_dly.xf.cur != 0 && (int)g->p[P_DLY_TYPE] == 0), (float)(g->sp_rev.xf.cur != 0 && (int)g->p[P_REV_TYPE] == 0),
-        (float)g->cap_fmt_open, g->cap_max[0], g->cap_max[1] };
+        (float)g->cap_fmt_open, g->cap_max[0], g->cap_max[1],
+        g->tun_pk, g->perf_y, g->perf_x[0] + g->perf_x[1] + g->perf_x[2] + g->perf_x[3] + g->perf_x[4] };
     int n = max < NSTATUS ? max : NSTATUS;
     memcpy(o, s, n * sizeof(float));
     return n;
@@ -1624,4 +1825,4 @@ API const char *eng_device(Eng *g) { return g->play_dev; }
 API const char *eng_cap_device(Eng *g) { return g->cap_dev; }
 API const char *eng_error(Eng *g) { return g->err; }
 API const char *eng_cap_error(Eng *g) { return g->cap_err; }
-API int bafx_version(void) { return 1; }
+API int bafx_version(void) { return 2; }

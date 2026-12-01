@@ -1,5 +1,28 @@
 # BrickAmbientFX (Sarta Edition) - changes
 
+## 1.3.0 - 2026-12-01
+- Same as 1.3.0 beta 1 (tested on the TrimUI Brick: PLAY page, release without clicks, keyboard joystick, tuner).
+- New **PLAY page**, the first page (L1 / R1). Play the effects live with the arrows:
+  - Up / down: a filter after the whole chain (down = low-pass, up = high-pass).
+  - Left / right: moves the effect you choose with A (CMP, AMP, MOD, DLY or REV), for example more or less
+    delay feedback, or a longer reverb.
+  - Hold an arrow: the move goes to the end in about 1 second. Let go: back to the preset in 0.35 seconds.
+    The preset never changes.
+  - A stereo scope shows the sound (left on top, right below).
+- **Tuner** on the PLAY page (X): for guitar, bass or synth. Note, cents, IN TUNE, Ref A 430-450 Hz (left / right).
+  A mutes the sound while you tune. X again goes back.
+- **MIDI pedals:** B, then an arrow or X, then press the pedal: it now does that move (or opens the tuner).
+  A footswitch works like holding the arrow; an expression pedal follows your foot.
+- **Keyboard joystick** (for example Akai MPK mini): B, then A, move the joystick left / right, then up / down.
+  The joystick then moves the filter and the effect. Pitch bend works too.
+- The moves are made in the audio engine, so letting go of an arrow is smooth (no click), also while the screen
+  draws the scope.
+- MIDI learn shows what arrives ("GOT CC2 = 70...") or NO MIDI DEVICE FOUND. log.txt lists the MIDI devices.
+- L2 / R2 change preset on every page, also on PLAY. The page tabs are a bit narrower to make room for PLAY.
+
+## 1.3.0 beta 1 - 2026-11-29 / 30 (test version)
+- PLAY page, tuner, MIDI pedals and keyboard joystick (see 1.3.0).
+
 ## 1.2.0 - 2026-11-28
 - Presets you can keep (tested as 1.2.0 beta 1 and beta 2). 128 presets, numbered 0-127 like MIDI program change.
   0-15 are the factory presets and are never overwritten. 16-127 are your slots: they start as INIT (all effects off).
