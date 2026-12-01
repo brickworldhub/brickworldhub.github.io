@@ -1,4 +1,4 @@
-BrickAmbientFX v1.2.0 (Sarta Edition) - TrimUI Brick and Anbernic RG40XXV (KNULLI)
+BrickAmbientFX v1.3.0 (Sarta Edition) - TrimUI Brick and Anbernic RG40XXV (KNULLI)
 
 1. Copy everything in this folder (BrickAmbientFX.sh, the .keys files and the
    brickambientfx folder) to roms/ports on the SD card. If an older version is
@@ -9,6 +9,8 @@ BrickAmbientFX v1.2.0 (Sarta Edition) - TrimUI Brick and Anbernic RG40XXV (KNULL
 3. Start BrickAmbientFX from Ports. The first start unpacks NumPy (a few seconds).
 
 The app finds the console by itself and uses its screen and buttons.
+L1 / R1 change page. The first page, PLAY, lets you play the effects live with the
+arrows; X there opens the tuner.
 Tap SELECT to freeze delay and reverb. Hold SELECT for the controls.
 START saves the preset you play to one of your slots (16-127), with a name.
 Presets 0-15 are the factory presets and always stay as they are.

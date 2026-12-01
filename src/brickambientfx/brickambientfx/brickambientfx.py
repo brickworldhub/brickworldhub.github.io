@@ -57,8 +57,8 @@ import pygame
 
 APP_NAME = "BRICKAMBIENTFX"
 EDITION = "SARTA EDITION"
-VERSION = "1.2.0"
-BETA = ""                       # e.g. "BETA 1" for a test version, "" for a final release
+VERSION = "1.3.0"
+BETA = ""                           # e.g. "BETA 1" for a test version, "" for a final release
 SR = 48000
 BLOCK = 128                     # native processing block: 2.7 ms
 SCREEN_W, SCREEN_H = 1024, 768
@@ -337,14 +337,32 @@ CC_TARGETS = {p.key: p for p in COMP_PARAMS + AMP_PARAMS + MOD_PARAMS + DELAY_PA
 CC_TARGETS["on"] = Param("on", "On/bypass", "switch")
 CC_TARGETS["tap"] = Param("tap", "Tap", "tap")
 CC_TARGETS["freeze"] = Param("freeze", "Freeze", "switch")
+# PLAY page: a footswitch (127 pressed, 0 let go) = holding the arrow; an expression pedal = the position
+PLAY_DIRS = ("up", "down", "left", "right")
+for _d in PLAY_DIRS:
+    CC_TARGETS["play_" + _d] = Param("play_" + _d, _d.capitalize(), "play")
+CC_TARGETS["play_tuner"] = Param("play_tuner", "Tuner", "tuner")
+# a joystick axis (centre 64): horizontal = left / right, vertical = up / down (for example a keyboard's joystick)
+CC_TARGETS["play_x"] = Param("play_x", "Joystick L/R", "axis")
+CC_TARGETS["play_y"] = Param("play_y", "Joystick U/D", "axis")
+AXIS_DEAD = 4                           # 60..68 counts as the centre, so a joystick at rest is really at rest
+AXIS_LEARN = 24                         # learning an axis needs a clear move (64 +/- 24), so a small wobble is ignored
+PLAY_TARGETS = [("CMP", "cmp_type", CMP_TYPES, "LESS COMP", "MORE COMP"),
+                ("AMP", "amp_type", AMP_TYPES, "LESS GAIN", "MORE GAIN"),
+                ("MOD", "mod_type", MOD_TYPES, "SLOWER", "FASTER"),
+                ("DLY", "dly_type", DLY_TYPES, "LESS FEEDBACK", "MORE FEEDBACK"),
+                ("REV", "rev_type", REV_TYPES, "LESS MIX", "BLOOM")]
+PLAY_RISE, PLAY_FALL = 1.0, 0.35        # seconds to reach the end of the move / to glide back
 FIXED_CCS = {120, 121, 123}
+PB_CC = 128                             # pitch bend is stored in the CC map as number 128 (shown as PB)
 
 
 def cc_label(key, p=None):
     prm = CC_TARGETS.get(key)
     if prm is None:
         return key.upper()
-    sec = {"cmp": "COMP ", "amp": "AMP ", "mod": "MOD ", "dly": "DELAY ", "rev": "REVERB "}.get(key.split("_")[0], "")
+    sec = {"cmp": "COMP ", "amp": "AMP ", "mod": "MOD ", "dly": "DELAY ", "rev": "REVERB ",
+           "play": "PLAY "}.get(key.split("_")[0], "")
     return sec + prm.lab(p).upper()
 
 
@@ -360,8 +378,85 @@ STATUS_KEYS = ["in_l", "in_r", "out_l", "out_r", "load", "underruns", "cap_xruns
                "cap_open", "play_open", "rt", "cap_period", "play_buffer", "cur_time", "blocks", "cap_rate",
                "target", "priming", "cap_ch", "rs_over", "play_period", "rt_cap", "cap_frames", "cap_reads", "cap_raw",
                "cap_buffer", "cap_opens", "wpos", "nan_resets", "gr", "glitch_ev", "glitch_count", "frz", "tank_pk",
-               "tank_clip", "dly_tail", "rev_tail", "cap_fmt", "cap_max_l", "cap_max_r"]
+               "tank_clip", "dly_tail", "rev_tail", "cap_fmt", "cap_max_l", "cap_max_r",
+               "tun_pk", "perf_y", "perf_x"]
 GLITCH_NAMES = ["", "REPEAT", "REVERSE", "OCTAVE", "STOP", "DROP"]
+
+
+NOTE_NAMES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"]
+
+
+def detect_pitch(x, sr, fmin=28.0, fmax=1600.0, thr=0.15):
+    """YIN pitch detector (de Cheveigne and Kawahara 2002) on a mono block. Returns (Hz, clarity 0..1) or
+    (0, 0) when there is no clear pitch. Difference function with FFTs, so it stays fast in NumPy."""
+    x = np.asarray(x, np.float64)
+    n = len(x)
+    tmax = min(int(sr / fmin) + 2, n // 2)
+    tmin = max(2, int(sr / fmax))
+    w = n - tmax                                  # integration window
+    if w < tmax or tmin >= tmax:
+        return 0.0, 0.0
+    x = x - x.mean()
+    size = 1 << int(np.ceil(np.log2(n + w)))
+    fx = np.fft.rfft(x, size)
+    fw = np.fft.rfft(x[:w], size)
+    corr = np.fft.irfft(fx * np.conj(fw), size)[:tmax]            # sum x[j] x[j+tau], j < w
+    cs = np.concatenate(([0.0], np.cumsum(x * x)))
+    e0 = cs[w]                                                     # sum x[j]^2, j < w
+    et = cs[w:w + tmax] - cs[:tmax]                                # sum x[j+tau]^2, j < w
+    d = e0 + et - 2.0 * corr
+    d[0] = 0.0
+    run = np.cumsum(d[1:])
+    cm = np.ones(tmax)
+    cm[1:] = d[1:] * np.arange(1, tmax) / np.maximum(run, 1e-12)
+    below = np.nonzero(cm[tmin:tmax - 1] < thr)[0]
+    if len(below):
+        t = int(below[0]) + tmin
+        while t + 1 < tmax - 1 and cm[t + 1] < cm[t]:
+            t += 1
+    else:
+        t = int(np.argmin(cm[tmin:tmax - 1])) + tmin
+        if cm[t] > 0.35:
+            return 0.0, 0.0
+    a, b, c = cm[t - 1], cm[t], cm[t + 1]
+    den = a - 2 * b + c
+    tt = t + (0.5 * (a - c) / den if abs(den) > 1e-12 else 0.0)
+    return float(sr / _refine_period(x, tt)), float(max(0.0, 1.0 - b))
+
+
+def _refine_period(x, tau):
+    """Sharpen a period estimate (in samples): upsample (FFT) so the period is at least 400 samples long,
+    then fit a parabola to the difference function next to it. Short periods (high notes) need this:
+    plain YIN interpolation is off by a few cents there."""
+    u = int(min(16, max(1, math.ceil(400.0 / tau))))
+    n = len(x)
+    if u > 1:
+        y = np.fft.irfft(np.fft.rfft(x), n * u) * u
+    else:
+        y = x
+    m = int(0.06 * len(y))                        # skip the ends (FFT upsampling rings at the edges)
+    y = y[m:len(y) - m]
+    lc = tau * u
+    w = len(y) - int(lc) - 3 * u - 2
+    if w < lc:
+        return tau
+    lags = np.arange(max(2, int(lc) - 2 * u), int(lc) + 2 * u + 1)
+    a = y[:w]
+    d = np.array([np.dot(a - y[L:L + w], a - y[L:L + w]) for L in lags])
+    k = int(np.argmin(d))
+    if k == 0 or k == len(d) - 1:
+        return tau
+    p, q, r = d[k - 1], d[k], d[k + 1]
+    den = p - 2 * q + r
+    best = lags[k] + (0.5 * (p - r) / den if abs(den) > 1e-12 else 0.0)
+    return best / u
+
+
+def note_of(hz, ref=440.0):
+    """(note name, octave, cents off -50..50) of a frequency, with A4 = ref."""
+    m = 69.0 + 12.0 * math.log2(hz / ref)
+    k = int(round(m))
+    return NOTE_NAMES[k % 12], k // 12 - 1, (m - k) * 100.0
 
 
 def delay_seconds(p, bpm=None):
@@ -437,6 +532,12 @@ def load_lib():
     lib.eng_status.restype, lib.eng_status.argtypes = ci, [vp, vp, ci]
     lib.eng_start.restype, lib.eng_start.argtypes = ci, [vp, cs, cs, ci]
     lib.eng_cap_format.restype, lib.eng_cap_format.argtypes = None, [vp, ci, ci]
+    lib.eng_perf.restype, lib.eng_perf.argtypes = None, [vp, ci, C.c_float, C.c_float]
+    lib.eng_perf_move.restype, lib.eng_perf_move.argtypes = None, [vp, ci, vp, ci, C.c_float, C.c_float]
+    lib.eng_perf_amounts.restype, lib.eng_perf_amounts.argtypes = None, [vp, vp]
+    lib.eng_scope.restype, lib.eng_scope.argtypes = ci, [vp, vp, ci]
+    lib.eng_tuner.restype, lib.eng_tuner.argtypes = None, [vp, ci, ci]
+    lib.eng_tuner_read.restype, lib.eng_tuner_read.argtypes = ci, [vp, vp, ci]
     for fn in ("eng_device", "eng_cap_device", "eng_error", "eng_cap_error"):
         getattr(lib, fn).restype, getattr(lib, fn).argtypes = cs, [vp]
     print(f"dsp: native {name} (version {lib.bafx_version()})", flush=True)
@@ -479,6 +580,35 @@ class Engine:
     def set_format(self, fmt, rate):
         """Format and rate for the next capture open (the engine falls back to S16_LE by itself)."""
         self.lib.eng_cap_format(self.h, ALSA_FMT.get(fmt, 2), int(rate))
+
+    def perf(self, target, x, y):
+        """PLAY page gestures: target 0..4 (CMP, AMP, MOD, DLY, REV), x left/right, y the filter, -1..1."""
+        self.lib.eng_perf(self.h, int(target), float(x), float(y))
+
+    def perf_move(self, target, wants, direct_mask, rise, fall):
+        """PLAY moves run by the engine: wants 0..1 for up, down, left, right; bit d of direct_mask = follow
+        that one directly (pedal / joystick), otherwise ramp in rise / fall seconds."""
+        w = np.asarray(wants, np.float32)
+        self.lib.eng_perf_move(self.h, int(target), w.ctypes.data, int(direct_mask), float(rise), float(fall))
+
+    def perf_amounts(self):
+        a = np.zeros(4, np.float32)
+        self.lib.eng_perf_amounts(self.h, a.ctypes.data)
+        return a
+
+    def scope(self, n):
+        """The last n output frames as an (n, 2) array."""
+        buf = np.zeros((n, 2), np.float32)
+        self.lib.eng_scope(self.h, buf.ctypes.data, n)
+        return buf
+
+    def tuner(self, on, mute=False):
+        self.lib.eng_tuner(self.h, 1 if on else 0, 1 if mute else 0)
+
+    def tuner_read(self, n):
+        buf = np.zeros(n, np.float32)
+        sr = self.lib.eng_tuner_read(self.h, buf.ctypes.data, n)
+        return buf, sr
 
     def text(self, fn):
         return getattr(self.lib, fn)(self.h).decode(errors="replace")
@@ -728,6 +858,7 @@ class Midi:
         self.clock_bpm = None
         self.last_tick = 0.0
         self.events = []                # ("cc", num, val) / ("pc", prog), handled by the UI loop
+        self.seen = 0                   # messages so far (the first 40 go to log.txt)
         self.lock = threading.Lock()
         threading.Thread(target=self._run, daemon=True).start()
 
@@ -774,6 +905,12 @@ class Midi:
                         self.events.append(("cc", d[0], d[1]))
                     elif hi == 0xC0:
                         self.events.append(("pc", d[0], 0))
+                    elif hi == 0xE0:                # pitch bend: many keyboard joysticks send it left / right
+                        self.events.append(("cc", PB_CC, d[1]))   # as a CC number of its own, centre 64
+                    self.seen += 1
+                    if self.seen <= 40:
+                        print(f"midi: {'cc ' + str(d[0]) + ' = ' + str(d[1]) if hi == 0xB0 else 'pitch bend ' + str(d[1]) if hi == 0xE0 else 'program ' + str(d[0]) if hi == 0xC0 else hex(st['status'])}"
+                              f" (channel {(st['status'] & 15) + 1})", flush=True)
 
     def take(self):
         with self.lock:
@@ -796,7 +933,10 @@ class Midi:
                             states[fd] = dict(status=0, data=[], sysex=False)
                         except OSError:
                             pass
-                self.devices = [os.path.basename(p) for p in fds]
+                devs = [os.path.basename(p) for p in fds]
+                if devs != self.devices:
+                    print(f"midi: devices {devs or 'none'}", flush=True)
+                self.devices = devs
             if not fds:
                 time.sleep(0.5)
                 continue
@@ -886,6 +1026,7 @@ Z ##### ....# ...#. ..#.. .#... #.... #####
 / ..... ....# ...#. ..#.. .#... #.... .....
 _ ..... ..... ..... ..... ..... ..... #####
 > .#... ..#.. ...#. ....# ...#. ..#.. .#...
+▶ #.... ##... ###.. ####. ###.. ##... #....
 < ...#. ..#.. .#... #.... .#... ..#.. ...#.
 ( ...#. ..#.. .#... .#... .#... ..#.. ...#.
 ) .#... ..#.. ...#. ...#. ...#. ..#.. .#...
@@ -1133,7 +1274,7 @@ class LCD:
         return out
 
 
-PAGES = ["I/O", "FX", "CMP", "AMP", "MOD", "DLY", "REV", "SET"]
+PAGES = ["PLAY", "I/O", "FX", "CMP", "AMP", "MOD", "DLY", "REV", "SET"]
 FX_PAGES = ("FX", "CMP", "AMP", "MOD", "DLY", "REV")
 P_DISPLAY = Param("display", "Colour", "enum", opts=PALETTE_NAMES, scope="ui")
 
@@ -1218,8 +1359,21 @@ class App:
         self.push()
         time.sleep(max(0.0, 1.0 - (time.time() - self._splash_t0)))
 
-        self.page = 1
+        self.page = PAGES.index("FX")
         self.sel = [0] * len(PAGES)
+        # PLAY page
+        self.play_mode = "scope"                # or "tuner"
+        self.play_amt = dict.fromkeys(PLAY_DIRS, 0.0)
+        self.play_cc = {}                       # direction -> (0..1, direct): from MIDI footswitch / pedal
+        self.play_pedal = set()                 # directions moved by an expression pedal (not a footswitch)
+        self.play_axis = {"x": 0.0, "y": 0.0}   # MIDI joystick, -1..1, follows the hand directly
+        self.play_src = {}                      # direction -> "pedal" (follows a pedal) or "ramp"
+        self.play_sent = None
+        self.learn_pick = False                 # PLAY page: B pressed, waiting for the arrow / X to learn
+        self.tuner_on = False
+        self.tune = dict(hz=0.0, t=0.0, hist=[], next=0.0)
+        self.scope_gain = 1.0
+        self.last_loop = time.time()
         self.held = {}
         self.toast = ("", 0.0)
         self.select_combo = False
@@ -1242,7 +1396,7 @@ class App:
             pygame.KSCAN_BACKSPACE: "b", pygame.KSCAN_SPACE: "x", pygame.KSCAN_LSHIFT: "y", pygame.KSCAN_RSHIFT: "y",
             pygame.KSCAN_T: "tap", pygame.KSCAN_F: "freeze", pygame.KSCAN_LEFTBRACKET: "l1",
             pygame.KSCAN_RIGHTBRACKET: "r1", pygame.KSCAN_COMMA: "l2", pygame.KSCAN_PERIOD: "r2",
-            pygame.KSCAN_TAB: "select",
+            pygame.KSCAN_TAB: "select", pygame.KSCAN_PAGEUP: "up", pygame.KSCAN_PAGEDOWN: "down",
         }
         if getattr(self, "migrated", 0):
             self.show_toast(f"Your changed presets are now in slots 16+ ({self.migrated})", 6)
@@ -1330,7 +1484,8 @@ class App:
     # ---------- settings and presets
     def load_settings(self):
         self.ui = dict(display=0, latency=0, source="auto", route=0, ingain=1.0, outgain=1.0, volume=1.0,
-                       trails=1, preset=0, clock=1, ccmap={}, usb_card="", usb_dev=0, usb_devs={})
+                       trails=1, preset=0, clock=1, ccmap={}, usb_card="", usb_dev=0, usb_devs={},
+                       play_target=3, tune_ref=440, tune_mute=0)
         try:
             with open(SETTINGS_FILE) as f:
                 d = json.load(f)
@@ -1342,6 +1497,12 @@ class App:
         u["latency"] = int(clamp(int(u["latency"]), 0, len(LATENCY_NAMES) - 1))
         u["route"] = int(clamp(int(u["route"]), 0, len(ROUTES) - 1))
         u["preset"] = int(clamp(int(u["preset"]), 0, NUM_PRESETS - 1))
+        try:
+            u["play_target"] = int(clamp(int(u["play_target"]), 0, len(PLAY_TARGETS) - 1))
+            u["tune_ref"] = int(clamp(int(u["tune_ref"]), 430, 450))
+            u["tune_mute"] = 1 if u["tune_mute"] else 0
+        except (TypeError, ValueError):
+            u["play_target"], u["tune_ref"], u["tune_mute"] = 3, 440, 0
         for k, lo, hi in (("ingain", 0, 4), ("outgain", 0, 1.5), ("volume", 0, 1)):
             u[k] = float(clamp(float(u[k]), lo, hi))
         u["usb_card"] = str(u["usb_card"] or "")
@@ -1945,6 +2106,8 @@ class App:
         if name == "REV":
             return [[("REVERB", [P_REV_TYPE, P_REV_DECAY, P_REV_PRE, P_REV_MIX])],
                     [("TONE", [P_REV_DAMP, P_REV_LOCUT, P_REV_MOD, P_REV_COLOR])]]
+        if name == "PLAY":
+            return [[], []]
         if name == "I/O":
             return [[("INPUT", [P_SOURCE, P_USBIN, P_ROUTE, P_INGAIN]), ("OUTPUT", [P_LEVEL, P_TRAILS, P_LATENCY])], []]
         return [[("PRESET", [P_PRESET, P_SAVE, P_CLEAR]), ("MIDI", [P_CLOCK, P_CCMAP, P_CCRESET]), ("DISPLAY", [P_DISPLAY])], []]
@@ -2093,18 +2256,52 @@ class App:
                 continue
             if self.learn is not None:
                 key = self.learn
+                name = "PITCH BEND" if a == PB_CC else f"CC{a}"
+                print(f"midi: learn {key}: {name} = {b}", flush=True)
+                if key in ("play_x", "play_y"):
+                    other = "play_y" if key == "play_x" else "play_x"
+                    if self.ui["ccmap"].get(str(a)) == other:
+                        continue
+                    if abs(b - 64) < AXIS_LEARN:
+                        self.show_toast(f"GOT {name} = {b}: MOVE IT FURTHER", 10)
+                        continue
+                elif a == PB_CC:
+                    continue                        # pitch bend only as a joystick axis
                 for c in [c for c, k in self.ui["ccmap"].items() if k == key]:
                     del self.ui["ccmap"][c]
                 self.ui["ccmap"][str(a)] = key
                 self.learn = None
                 self.save_settings()
-                self.show_toast(f"CC{a} -> {cc_label(key, self.p)}", 3)
+                if key == "play_x":                     # joystick: now the other axis
+                    self.learn = "play_y"
+                    self.show_toast(f"{name} = LEFT/RIGHT. NOW UP AND DOWN (B CANCELS)", 10)
+                elif key == "play_y":
+                    self.play_axis = {"x": 0.0, "y": 0.0}
+                    self.show_toast(f"{name} = UP/DOWN. JOYSTICK READY", 3)
+                else:
+                    self.show_toast(f"{name} -> {cc_label(key, self.p)}", 3)
                 continue
             key = self.ui["ccmap"].get(str(a))
             p = CC_TARGETS.get(key) if key else None
             if p is None:
                 continue
             x = b / 127.0
+            if p.kind == "play":
+                d = key[5:]
+                if 0 < b < 127:                        # in-between values: an expression pedal, follow it directly
+                    self.play_pedal.add(d)
+                self.play_cc[d] = (x, d in self.play_pedal)
+                continue
+            if p.kind == "axis":
+                v = 0.0 if abs(b - 64) <= AXIS_DEAD else clamp((b - 64) / 63.0, -1.0, 1.0)
+                self.play_axis[key[5:]] = v
+                continue
+            if p.kind == "tuner":
+                prev = getattr(self, "_tuner_cc", 0)
+                self._tuner_cc = b
+                if b >= 64 and prev < 64:
+                    self.toggle_tuner(from_pedal=True)
+                continue
             if p.kind == "switch":
                 self.p[p.key] = 1 if b >= 64 else 0
             elif p.kind == "tap":
@@ -2186,15 +2383,28 @@ class App:
             if not repeat:
                 self.toggle_freeze()
             return
-        if self.learn is not None and btn == "b":
+        if (self.learn is not None or self.learn_pick) and btn == "b":
             self.learn = None
+            self.learn_pick = False
             self.show_toast("MIDI learn cancelled")
+            return
+        if PAGES[self.page] == "PLAY" and btn in ("x", "a", "b", "up", "down", "left", "right"):
+            self.play_button(btn, repeat)       # X = tuner here; effect on/off stays on X on every other page
             return
         if btn == "x" and not repeat:
             self.toggle_on()
             return
         if btn in ("l2", "r2") and not repeat:
             self.step_preset(1 if btn == "r2" else -1)
+            return
+        if btn == "l1" and not repeat:
+            self.page = (self.page - 1) % len(PAGES)
+            return
+        if btn == "r1" and not repeat:
+            self.page = (self.page + 1) % len(PAGES)
+            return
+        if PAGES[self.page] == "PLAY":
+            self.play_button(btn, repeat)
             return
         params = self.page_params()
         sel = self.sel[self.page] = clamp(self.sel[self.page], 0, len(params) - 1)
@@ -2339,12 +2549,13 @@ class App:
         L = self.lcd
         x = 1
         for i, name in enumerate(PAGES):
-            w = L.width(name) + 6
+            name = "\u25b6" if name == "PLAY" else name        # the PLAY tab is a play sign
+            w = L.width(name) + 4
             if i == self.page:
                 L.bar(x, 1, w, 11)
-                L.text(x + 3, 3, name, inv=True)
+                L.text(x + 2, 3, name, inv=True)
             else:
-                L.text(x + 3, 3, name)
+                L.text(x + 2, 3, name)
             x += w + 2
         xr = 254
         on = bool(self.p["on"])
@@ -2756,10 +2967,247 @@ class App:
         if "select" in self.held and time.time() - self.held["select"][0] > 0.45:
             self.draw_help()
 
+    # ---------- PLAY page
+    def play_button(self, btn, repeat):
+        u = self.ui
+        if self.learn_pick:
+            key = {"up": "play_up", "down": "play_down", "left": "play_left", "right": "play_right",
+                   "x": "play_tuner", "a": "play_x"}.get(btn)
+            if key == "play_x":
+                self.learn_pick = False
+                self.learn = key
+                self.show_toast("MOVE THE JOYSTICK LEFT AND RIGHT  (B CANCELS)" if self.midi.devices
+                                else "NO MIDI DEVICE FOUND: CONNECT IT (B CANCELS)", 10)
+            elif key:
+                self.learn_pick = False
+                self.learn = key
+                self.show_toast(f"Move a MIDI pedal for {cc_label(key)}  (B cancels)", 8)
+            return
+        if self.play_mode == "tuner":
+            if btn in ("left", "right"):
+                u["tune_ref"] = int(clamp(u["tune_ref"] + (1 if btn == "right" else -1), 430, 450))
+                self.save_settings()
+            elif btn == "a" and not repeat:
+                u["tune_mute"] = 0 if u["tune_mute"] else 1
+                self.save_settings()
+                self.show_toast("OUTPUT MUTED WHILE TUNING" if u["tune_mute"] else "OUTPUT ON WHILE TUNING", 1.5)
+            elif btn == "x" and not repeat:
+                self.toggle_tuner()
+            elif btn == "b" and not repeat:
+                self.start_play_learn()
+            return
+        if btn == "a" and not repeat:
+            u["play_target"] = (u["play_target"] + 1) % len(PLAY_TARGETS)
+            self.save_settings()
+        elif btn == "x" and not repeat:
+            self.toggle_tuner()
+        elif btn == "b" and not repeat:
+            self.start_play_learn()
+        # the arrows are read every loop in update_play (held = playing)
+
+    def start_play_learn(self):
+        self.learn_pick = True
+        self.show_toast("MIDI LEARN: AN ARROW, X TUNER, A JOYSTICK", 8)
+
+    def toggle_tuner(self, from_pedal=False):
+        if self.play_mode == "tuner" and PAGES[self.page] == "PLAY":
+            self.play_mode = "scope"
+        else:
+            if from_pedal:
+                self.page = PAGES.index("PLAY")
+            self.play_mode = "tuner"
+            self.tune.update(hz=0.0, t=0.0, hist=[])
+        self.dirty = True
+
+    def update_play(self):
+        """Every loop: tell the engine what is held (arrows, pedals, joystick); the engine runs the moves
+        itself, smoothly. Run the tuner while it is on screen."""
+        now = time.time()
+        self.last_loop = now
+        on_play = PAGES[self.page] == "PLAY" and self.dialog is None
+        playing = on_play and self.play_mode == "scope" and not self.learn_pick and self.learn is None
+        ax = self.play_axis
+        from_axis = {"right": max(0.0, ax["x"]), "left": max(0.0, -ax["x"]),
+                     "up": max(0.0, ax["y"]), "down": max(0.0, -ax["y"])}
+        wants, mask = [], 0
+        for i, d in enumerate(PLAY_DIRS):
+            want_b = 1.0 if playing and d in self.held else 0.0
+            cv, direct = self.play_cc.get(d, (0.0, False))
+            if from_axis[d] > 0:                        # joystick: follow the hand
+                cv, direct = max(from_axis[d], cv if direct else 0.0), True
+            # expression pedal / joystick: the pedal is the position. A pedal resting at 0 does not cut short
+            # the glide back of the D-pad: it only takes over once it moves (or if it was the one moving)
+            if direct and cv >= want_b and (cv > 0 or self.play_src.get(d) == "pedal"):
+                wants.append(cv)
+                mask |= 1 << i
+                self.play_src[d] = "pedal"
+            else:
+                wants.append(max(want_b, cv))
+                self.play_src[d] = "ramp"
+        msg = (self.ui["play_target"], tuple(round(w, 4) for w in wants), mask)
+        if msg != self.play_sent:
+            self.engine.perf_move(msg[0], msg[1], msg[2], PLAY_RISE, PLAY_FALL)   # the engine runs the moves
+            self.play_sent = msg
+        am = self.engine.perf_amounts()                 # what the engine is doing now, for the screen
+        new = dict(zip(PLAY_DIRS, (float(v) for v in am)))
+        if on_play and new != self.play_amt:
+            self.dirty = True
+        self.play_amt = new
+        tun = on_play and self.play_mode == "tuner"
+        if tun != self.tuner_on or (tun and getattr(self, "_mute_sent", None) != self.ui["tune_mute"]):
+            self.engine.tuner(tun, bool(self.ui["tune_mute"]))
+            self.tuner_on = tun
+            self._mute_sent = self.ui["tune_mute"]
+        if tun and now >= self.tune["next"]:
+            self.tune["next"] = now + 0.07
+            self.read_pitch(now)
+
+    def read_pitch(self, now):
+        t = self.tune
+        level = self.engine.s.get("tun_pk", 0.0)
+        hz = 0.0
+        if level > 0.002:                               # about -54 dB: below that there is no note to read
+            buf, sr = self.engine.tuner_read(4096)
+            hz, clar = detect_pitch(buf, sr)
+            if clar < 0.6:
+                hz = 0.0
+        if hz:
+            h = t["hist"]
+            # a new note (more than a semitone away) starts a fresh average; otherwise a short median
+            if h and abs(12 * math.log2(hz / h[-1])) > 1.0:
+                h.clear()
+            h.append(hz)
+            del h[:-5]
+            t["hz"] = float(np.median(h))
+            t["t"] = now
+        elif now - t["t"] > 0.6:
+            t["hz"] = 0.0
+            t["hist"] = []
+
+    def draw_play(self):
+        if self.play_mode == "tuner":
+            self.draw_tuner()
+            return
+        L = self.lcd
+        name, key, opts, left, right = PLAY_TARGETS[self.ui["play_target"]]
+        typ = int(self.p[key])
+        L.text(2, 18, "PLAY")
+        lab = f"EFFECT {name} {opts[typ].upper() if typ else 'OFF'}"
+        lab_w = L.width(lab) + 6
+        L.bar(254 - lab_w, 16, lab_w, 11)
+        L.text(254 - lab_w + 3, 18, lab, inv=True)
+        L.hline(0, 29, LCD_W, dotted=True)
+        self.draw_scope(2, 32, 252, 104)
+        # the gestures: a small pad with the position, and what each arrow does
+        y0 = 140
+        L.hline(0, y0, LCD_W, dotted=True)
+        px, py, ps = 4, y0 + 4, 33
+        L.frame(px, py, ps, ps)
+        L.hline(px + 1, py + ps // 2, ps - 2, dotted=True)
+        L.vline(px + ps // 2, py + 1, ps - 2, dotted=True)
+        m = self.play_amt
+        cx = px + ps // 2 + int(round((m["right"] - m["left"]) * (ps // 2 - 3)))
+        cy = py + ps // 2 - int(round((m["up"] - m["down"]) * (ps // 2 - 3)))
+        L.fill(cx - 2, cy - 2, 5, 5)
+        rows = [("UP", "CUT LOWS", "up"), ("DOWN", "CUT HIGHS", "down"),
+                ("LEFT", left if typ else "(EFFECT OFF)", "left"), ("RIGHT", right if typ else "(EFFECT OFF)", "right")]
+        mapped = {k: c for c, k in self.ui["ccmap"].items()}
+        for i, (k, v, d) in enumerate(rows):
+            y = y0 + 4 + i * 9
+            L.text(44, y, k)
+            jm = ("play_x" if d in ("left", "right") else "play_y") in mapped
+            L.text(80, y, v + (" *" if "play_" + d in mapped or jm else ""))
+            bw = 70
+            L.frame(182, y, bw, 7)
+            L.fill(183, y + 1, int(round(m[d] * (bw - 2))), 5)
+        L.hline(0, 178, LCD_W, dotted=True)
+        L.ctext(128, 183, "HOLD ARROWS  A EFFECT  X TUNER  B LEARN")
+
+    def draw_scope(self, x, y, w, h):
+        """Oscilloscope of the output, left on top and right below, started on a rising zero crossing
+        so a steady note stands still. Each column shows the lowest and highest sample under it."""
+        L = self.lcd
+        if not self.engine.threaded and not hasattr(self.engine, "lib"):
+            return
+        n_show = 1536                                    # 32 ms on screen
+        buf = self.engine.scope(4096)
+        mono = buf[:, 0] + buf[:, 1]
+        start = len(buf) - n_show
+        seg = mono[len(buf) - n_show - 1024:len(buf) - n_show]
+        z = np.nonzero((seg[:-1] <= 0) & (seg[1:] > 0))[0]
+        if len(z):
+            start = len(buf) - n_show - 1024 + int(z[-1]) + 1
+        win = buf[start:start + n_show]
+        pk = float(np.abs(win).max()) if len(win) else 0.0
+        target = 1.0 / max(pk, 0.02) * 0.9               # auto zoom: quiet sounds still fill the screen
+        self.scope_gain = min(target, self.scope_gain * 1.15) if target > self.scope_gain else target
+        g = min(self.scope_gain, 30.0)
+        ch_h = (h - 2) // 2
+        cols = np.array_split(np.arange(len(win)), w)
+        for c in range(2):
+            top_y = y + c * (ch_h + 2)
+            mid = top_y + ch_h // 2
+            L.hline(x, mid, w, dotted=True)
+            L.text(x, top_y, "LR"[c])
+            v = win[:, c] * g
+            lo = np.array([v[ix].min() for ix in cols]) if len(win) else np.zeros(w)
+            hi = np.array([v[ix].max() for ix in cols]) if len(win) else np.zeros(w)
+            half = ch_h // 2 - 1
+            t_ = np.clip(np.rint(mid - hi * half), top_y, top_y + ch_h - 1).astype(int)
+            b_ = np.clip(np.rint(mid - lo * half), top_y, top_y + ch_h - 1).astype(int)
+            L.columns(x, t_, b_)
+        if pk < 1e-4:
+            L.ctext(x + w // 2, y + h // 2 - 3, "NO SOUND")
+
+    def draw_tuner(self):
+        L = self.lcd
+        u = self.ui
+        L.text(2, 18, "TUNER")
+        L.rtext(254, 18, f"REF A {u['tune_ref']} HZ" + ("  MUTED" if u["tune_mute"] else ""))
+        L.hline(0, 29, LCD_W, dotted=True)
+        hz = self.tune["hz"]
+        x0, x1, ny = 28, 228, 112                       # the cents scale, -50 .. +50
+        mid = (x0 + x1) // 2
+        L.hline(x0, ny, x1 - x0 + 1)
+        for c in range(-50, 51, 10):
+            xx = mid + int(round(c * (x1 - x0) / 100))
+            th = 9 if c == 0 else 5 if c % 50 else 7
+            L.vline(xx, ny - th, th)
+        L.text(x0 - 6, ny + 5, "-50")
+        L.ctext(mid, ny + 5, "0")
+        L.rtext(x1 + 7, ny + 5, "+50")
+        if not hz:
+            L.ctext(128, 52, "-", scale=5)
+            L.ctext(128, 140, "PLAY A NOTE")
+        else:
+            nm, octv, cents = note_of(hz, float(u["tune_ref"]))
+            nw = L.width(nm, 6)
+            L.text(128 - nw // 2, 38, nm, scale=6)
+            L.text(128 + nw // 2 + 4, 66, str(octv), scale=2)
+            xx = mid + int(round(clamp(cents, -50, 50) * (x1 - x0) / 100))
+            L.fill(xx - 1, ny - 16, 3, 15)
+            ok = abs(cents) < 3
+            if ok:
+                L.bar(mid - 24, 128, 48, 11)
+                L.ctext(mid, 130, "IN TUNE", inv=True)
+            else:
+                L.ctext(mid, 130, ("FLAT  <" if cents < 0 else "SHARP  >") if abs(cents) >= 3 else "")
+            cr = int(round(cents))
+            L.ctext(128, 146, f"{hz:.1f} HZ   {'0' if cr == 0 else f'{cr:+d}'} CENTS")
+        L.hline(0, 178, LCD_W, dotted=True)
+        L.ctext(128, 183, "LEFT/RIGHT REF A  A MUTE  X BACK")
+
     def draw_help(self):
         L = self.lcd
         L.erase(0, 15, LCD_W, LCD_H - 15)
-        if self.last_input == "pad":
+        if PAGES[self.page] == "PLAY":
+            title, rows = "PLAY PAGE", [("UP (HOLD)", "CUT THE LOWS"), ("DOWN (HOLD)", "CUT THE HIGHS"),
+                                         ("LEFT / RIGHT", "PLAY THE EFFECT"), ("LET GO", "BACK TO THE PRESET"),
+                                         ("A", "CHOOSE THE EFFECT"), ("X", "TUNER"),
+                                         ("B + ARROW / X", "MIDI LEARN (PEDAL)"), ("B + A", "MIDI LEARN (JOYSTICK)"),
+                                         ("TUNER L / R", "REF A 430-450 HZ"), ("TUNER A", "MUTE ON / OFF"),
+                                         ("L1 / R1", "PAGE"), ("L2 / R2", "PRESET"), ("TAP SELECT", "FREEZE")]
+        elif self.last_input == "pad":
             title, rows = "CONTROLS", [("UP / DOWN", "SELECT"), ("LEFT / RIGHT", "CHANGE VALUE"), ("HOLD Y", "FINE ADJUST"),
                                         ("TAP Y", "TAP TEMPO"), ("X", "ON / BYPASS"), ("TAP SELECT", "FREEZE"),
                                         ("A", "STEP A SETTING"), ("B", "MIDI LEARN"), ("L1 / R1", "PAGE"),
@@ -2781,7 +3229,7 @@ class App:
     def draw(self):
         self.lcd.clear()
         self.draw_header()
-        {"FX": self.draw_chain, "CMP": self.draw_cmp, "AMP": self.draw_amp, "MOD": self.draw_mod, "DLY": self.draw_dly,
+        {"PLAY": self.draw_play, "FX": self.draw_chain, "CMP": self.draw_cmp, "AMP": self.draw_amp, "MOD": self.draw_mod, "DLY": self.draw_dly,
          "REV": self.draw_rev, "I/O": self.draw_io, "SET": self.draw_set}[PAGES[self.page]]()
         if self.dialog is not None:
             self.draw_dialog()
@@ -2922,6 +3370,7 @@ class App:
     def run(self):
         clock = pygame.time.Clock()
         fps = self.args.fps or (12 if ON_DEVICE else 30)
+        fps_play = self.args.fps or (20 if ON_DEVICE else 30)
         last_draw = 0.0
         while self.running:
             n_held = len(self.held)
@@ -2929,11 +3378,13 @@ class App:
             self.repeat_buttons()
             self.handle_midi()
             self.check_card()
+            self.update_play()
             self.push()
             self.engine.refresh()
             self.track_glitch()
             now = time.time()
-            if self.dirty or n_held != len(self.held) or now - last_draw >= 1 / fps:
+            f = fps_play if PAGES[self.page] == "PLAY" else fps
+            if self.dirty or n_held != len(self.held) or now - last_draw >= 1 / f:
                 self.draw()
                 self.dirty = False
                 last_draw = now
