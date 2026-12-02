@@ -1,5 +1,23 @@
 # BrickAmbientFX (Sarta Edition) - changes
 
+## 1.4.0 - 2026-12-02
+- Same as 1.4.0 beta 4 (tested on the TrimUI Brick), now in the normal brickambientfx folder.
+- New AMP type **Neural**: plays amp models made with Neural Amp Modeler (.nam) or AIDA-X (.json), for example the
+  thousands on tone3000.com. Copy them into brickambientfx/models, then AMP page > Type: Neural, Model: left / right.
+- Input (-18 to +18 dB) sets how hard you hit the model. Bass, Middle, Treble, Cabinet and Level work after it.
+- When it loads a model the app measures what it costs and refuses it if it is too heavy for the console (above 45%
+  of one core). On the TrimUI Brick: NAM A2 (it plays the small Lite model inside the file), NAM Nano and AIDA-X work
+  well; Feather works but is heavy; Lite and Standard are too heavy.
+- Every model plays at about the same level: from the file's loudness, or measured at load when the file has none.
+- A on the Model row shows the model's type, size, CPU and level.
+- Changing model while you play has no click: the old model plays until the new one is ready, then they crossfade.
+- 4 free models included (NAM A2 example, 3 AIDA-X Egnater Tweaker 40 by deer ink studios), see models/LICENCES.txt.
+- Your 1.3 presets sound the same.
+
+## 1.4.0 beta 1-4 - 2026-11-30 / 12-01 (test versions, folder brickambientfx14)
+- Neural amp (see 1.4.0). Beta 2: fair CPU measure. Beta 3: limit back to 45%. Beta 4: same level for every model,
+  settings and presets copied from the stable app.
+
 ## 1.3.0 - 2026-12-01
 - Same as 1.3.0 beta 1 (tested on the TrimUI Brick: PLAY page, release without clicks, keyboard joystick, tuner).
 - New **PLAY page**, the first page (L1 / R1). Play the effects live with the arrows:

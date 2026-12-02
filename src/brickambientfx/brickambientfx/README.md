@@ -1,4 +1,4 @@
-# BrickAmbientFX v1.3.0 - Sarta Edition
+# BrickAmbientFX v1.4.0 - Sarta Edition
 
 An ambient stereo multi-effect for the TrimUI Brick and the Anbernic RG40XXV (KNULLI). It is built on BrickFX 0.2.2 and takes its idea
 from the Zoom Neurig: compressor, amp and cabinet, modulation, delay and reverb, serial or split routing, stereo out
@@ -19,7 +19,7 @@ Every section has a Type. Off means it does nothing and costs no CPU.
 | Section | Types | Settings |
 |---|---|---|
 | COMP | Studio, Opto, Limiter, Swell | Threshold, Ratio, Attack, Release, Makeup, Mix (parallel compression). Swell: each new note fades in over the Swell time, Reset = how long the signal must stay quiet before the next swell |
-| AMP | Clean, Crunch, Lead, Fuzz, Lo-fi | Gain (Lo-fi: Crush), Bass, Middle, Treble (+-12 dB), Cabinet (Off, 1x12, 2x12, 4x12, Radio), Level |
+| AMP | Clean, Crunch, Lead, Fuzz, Lo-fi, Neural | Gain (Lo-fi: Crush; Neural: Input), Bass, Middle, Treble (+-12 dB), Cabinet (Off, 1x12, 2x12, 4x12, Radio), Level. Neural: Model |
 | MOD | Chorus, Ensemble, Flanger, Phaser, Tremolo, Auto-pan, Vibrato, Glitch | Rate or Sync (note value at the tempo), Depth, Color, Mix |
 | DELAY | Digital, Tape, Analog, Dual, Reverse, Shimmer | Time or Sync, Feedback, Mix, Mode (Stereo, Ping-pong, Mono), Width, Hi cut, Lo cut, Mod depth and rate, Color. Up to 4 s |
 | REVERB | Room, Plate, Hall, Cloud, Shimmer, Bloom | Decay, Pre-delay, Mix, Damping, Lo cut, Mod, Color |
@@ -128,10 +128,39 @@ works on the effect pages; Freeze included).
 7 Dual Echoes, 8 Slow Jet, 9 Tremolo Waves, 10 Lo-fi Radio, 11 Crunch Space, 12 Octave Climb, 13 Phase Drift,
 14 Split World, 15 Clean Room.
 
+## Neural amp (new in 1.4.0)
+
+AMP type **Neural** plays an amp model made with Neural Amp Modeler (NAM, `.nam` files) or AIDA-X (`.json` files).
+You can find NAM models on TONE3000 (tone3000.com). They are made by many people and each one has its own licence,
+so the app includes only four models you are free to share (see `models/LICENCES.txt`): download the ones you like
+and copy them into `brickambientfx/models/`.
+
+If you tried the 1.4 beta, its models are in `brickambientfx14/models/`: move them to `brickambientfx/models/`. Then you
+can delete `brickambientfx14` and `BrickAmbientFX 1.4 beta.sh`.
+
+- AMP page > Type: Neural. Model: left / right picks a file from the models folder. A shows the model's size and CPU.
+- Input: how hard you hit the model (-18 to +18 dB, 0 dB = as the model was made). Bass, Middle, Treble, Cabinet and
+  Level work after the model, as on the other amp types. The model is mono: left and right are mixed before it.
+- The Brick's CPU is small. When it loads a model the app measures what it costs and refuses it above 45% of the CPU.
+  - **NAM A2**: works. A2 files hold a big (Full) and a small (Lite) model: the Brick plays the Lite one.
+  - **NAM Nano**: works. **Feather**: often works, may click next to heavy effects. **Lite / Standard**: too heavy.
+  - **AIDA-X**: all sizes up to LSTM-20 work and are very light.
+  - Only 48 kHz models.
+- For tests the limits can be changed in `settings.json`: `"nx_max_cost"` (refuse above, default 45) and
+  `"nx_warn_cost"` (warning above, default 30), in % of one core.
+- Every model plays at about the same level (-18 dB, like the NAM plugin). NAM files usually say how loud they are;
+  for files that don't (and for AIDA-X files) the app measures the level when it loads the model. A shows it:
+  LEVEL +11DB AUTO means measured, without AUTO it comes from the file.
+- The preset keeps the model's file name. If the file is not in the folder, the amp plays the dry sound and shows
+  NOT FOUND.
+
 ## Engine
 
 Native C (`native/bafx.c`), 48 kHz, 128-frame blocks, its own real-time threads. Python (`brickambientfx.py`) only draws
 the screen and handles buttons, MIDI and presets. Build the libraries with `native/build.sh` (zig).
+The neural amp is in a separate library, `native/libnamx_*.so` (`native/namx/`, build with `native/namx/build_namx.sh`):
+NeuralAmpModelerCore (MIT, with Eigen, MPL-2.0, and nlohmann/json, MIT) and RTNeural (BSD-3, with xsimd, BSD-3),
+loaded by the engine through a function pointer.
 
 On a PC (Linux) the app plays a built-in test sound through the chain: `python3 brickambientfx.py`.
 

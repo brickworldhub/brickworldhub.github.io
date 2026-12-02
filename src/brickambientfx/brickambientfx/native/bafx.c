@@ -55,12 +55,13 @@ enum { P_ON, P_INGAIN, P_OUTGAIN, P_ROUTE, P_TRAILS, P_FREEZE, P_ROUTING, P_BALA
        P_DLY_TYPE, P_DLY_TIME, P_DLY_FB, P_DLY_MIX, P_DLY_MODE, P_DLY_WIDTH, P_DLY_HICUT, P_DLY_LOCUT,
        P_DLY_MODDEPTH, P_DLY_MODRATE, P_DLY_COLOR,
        P_REV_TYPE, P_REV_DECAY, P_REV_PRE, P_REV_DAMP, P_REV_LOCUT, P_REV_MOD, P_REV_COLOR, P_REV_MIX,
+       P_AMP_MODEL,               /* 1.4.0: serial of the neural model the app wants (0 = none) */
        P_COUNT };
 enum { MODE_STEREO, MODE_PINGPONG, MODE_MONO };
 enum { ROUTE_STEREO, ROUTE_L, ROUTE_R, ROUTE_SUM };
 enum { ROUTING_SERIAL, ROUTING_PARALLEL };
 enum { CMP_OFF, CMP_STUDIO, CMP_OPTO, CMP_LIMIT, CMP_SWELL };
-enum { AMP_OFF, AMP_CLEAN, AMP_CRUNCH, AMP_LEAD, AMP_FUZZ, AMP_LOFI };
+enum { AMP_OFF, AMP_CLEAN, AMP_CRUNCH, AMP_LEAD, AMP_FUZZ, AMP_LOFI, AMP_NEURAL };
 enum { CAB_OFF, CAB_1X12, CAB_2X12, CAB_4X12, CAB_RADIO };
 enum { MOD_OFF, MOD_CHORUS, MOD_ENSEMBLE, MOD_FLANGER, MOD_PHASER, MOD_TREMOLO, MOD_PAN, MOD_VIBRATO, MOD_GLITCH };
 enum { DLY_OFF, DLY_DIGITAL, DLY_TAPE, DLY_ANALOG, DLY_DUAL, DLY_REVERSE, DLY_SHIMMER };
@@ -77,6 +78,9 @@ typedef struct { float *buf; unsigned mask; int len; } Line;
 typedef struct { int cur; float pos; } XF;
 /* delay / reverb: crossfade for type changes, plus an input gate for spillover when switched off */
 typedef struct { XF xf; float pin, tg; int quiet, tail_n; } Spill;
+/* 1.4.0 neural amp: a model loaded by the app from libnamx (NAM / AIDA-X), called through a function pointer */
+typedef void (*NxFn)(void *h, const float *in, float *out, int n);
+typedef struct { NxFn fn; void *h; float norm; int serial; } NxSlot;
 
 /* granular pitch shifter (two crossfaded heads), mono */
 typedef struct { float buf[PSSIZE]; unsigned w; float d; } Pitch;
@@ -196,6 +200,12 @@ typedef struct {
     volatile unsigned scope_w;
     /* tuner: input (after gain and channels), low-passed and decimated by 4 */
     volatile int tun_on, tun_mute;
+    /* neural amp (1.4.0): `pend` is set by the app (under nx_lock); the audio thread takes it as `act` when
+     * the AMP section changes over to that model's serial (key), so a model change is a 10 ms crossfade */
+    NxSlot nx_act, nx_pend;
+    pthread_mutex_t nx_lock;
+    float nx_in[MAXBLOCK], nx_out[MAXBLOCK], nx_load;
+    int nx_bad;
     float tun_buf[TUNE_N];
     volatile unsigned tun_w;
     Biquad tun_lp[2];
@@ -395,6 +405,49 @@ static const float CAB_TAB[5][4][4] = {     /* type, fc, q, dB for the 4 cabinet
     {{BQ_HP, 70, 0.7f, 0}, {BQ_PEAK, 110, 1.3f, 4}, {BQ_PEAK, 400, 1.0f, -3}, {BQ_LP, 4500, 0.9f, 0}},
     {{BQ_HP, 400, 0.7f, 0}, {BQ_PEAK, 1500, 0.8f, 4}, {BQ_LP, 3000, 0.9f, 0}, {BQ_LP, 3500, 0.7f, 0}},
 };
+
+static double cpu_now(void);
+
+/* Neural amp: mono (L+R)/2 x input gain -> model -> loudness normalisation -> tone stack -> cabinet -> level,
+ * the same on both sides. No model (none chosen, not found, too heavy): the dry mono signal goes through. */
+static void neural_block(Eng *g, float *L, float *R, int n, int cab, int serial) {
+    const float *p = g->p;
+    if (g->nx_act.serial != serial && pthread_mutex_trylock(&g->nx_lock) == 0) {
+        if (g->nx_pend.serial == serial && serial) g->nx_act = g->nx_pend;
+        else if (!serial) memset(&g->nx_act, 0, sizeof(g->nx_act));
+        pthread_mutex_unlock(&g->nx_lock);
+        g->nx_bad = 0;
+    }
+    float gin = powf(10.0f, (clampf(p[P_AMP_GAIN], 0, 1) - 0.5f) * 36.0f / 20.0f);   /* -18 .. +18 dB, 50% = 0 dB */
+    for (int i = 0; i < n; i++) g->nx_in[i] = 0.5f * (L[i] + R[i]) * gin;
+    float norm = 1.0f;
+    if (g->nx_act.fn && g->nx_act.serial == serial && serial && !g->nx_bad) {
+        double t0 = cpu_now();
+        g->nx_act.fn(g->nx_act.h, g->nx_in, g->nx_out, n);
+        double dt = cpu_now() - t0;
+        g->nx_load += ((float)(dt * g->sr / n) - g->nx_load) * 0.05f;
+        norm = g->nx_act.norm;
+        float chk = 0;
+        for (int i = 0; i < n; i++) chk += g->nx_out[i];
+        if (!isfinite(chk)) { g->nx_bad = 1; g->nan_resets++; memcpy(g->nx_out, g->nx_in, n * 4); norm = 1.0f; }
+    } else {
+        memcpy(g->nx_out, g->nx_in, n * 4);
+        g->nx_load = 0;
+    }
+    float sr = (float)g->sr, lvl = p[P_AMP_LEVEL];
+    bq_design(&g->amp_bass, BQ_LSHELF, 150, 0.7f, (clampf(p[P_AMP_BASS], 0, 1) - 0.5f) * 24, sr);
+    bq_design(&g->amp_mid, BQ_PEAK, 750, 0.7f, (clampf(p[P_AMP_MID], 0, 1) - 0.5f) * 24, sr);
+    bq_design(&g->amp_treb, BQ_HSHELF, 3200, 0.7f, (clampf(p[P_AMP_TREBLE], 0, 1) - 0.5f) * 24, sr);
+    if (cab) for (int k = 0; k < 4; k++) bq_design(&g->cab[k], (int)CAB_TAB[cab][k][0], CAB_TAB[cab][k][1], CAB_TAB[cab][k][2], CAB_TAB[cab][k][3], sr);
+    for (int i = 0; i < n; i++) {
+        float y = g->nx_out[i] * norm;
+        y = bq_run(&g->amp_bass, 0, y);
+        y = bq_run(&g->amp_mid, 0, y);
+        y = bq_run(&g->amp_treb, 0, y);
+        if (cab) for (int k = 0; k < 4; k++) y = bq_run(&g->cab[k], 0, y);
+        L[i] = R[i] = y * lvl;
+    }
+}
 
 static void amp_block(Eng *g, float *L, float *R, int n, int type, int cab) {
     const float *p = g->p;
@@ -989,6 +1042,7 @@ API Eng *eng_create(int sr, int block) {
     for (int c = 0; c < 2; c++) { bq_design(&g->tun_lp[c], BQ_LP, 4000.0f, 0.7071f, 0, (float)sr); }
     g->lp.key[0] = g->hp.key[0] = g->amp_pre.key[0] = g->amp_bass.key[0] = g->amp_mid.key[0] = g->amp_treb.key[0] = -1;
     pthread_mutex_init(&g->lock, NULL);
+    pthread_mutex_init(&g->nx_lock, NULL);
     return g;
 }
 
@@ -1321,6 +1375,7 @@ static void fx_block(Eng *g, float *L, float *R, int n) {
         /* COMP, AMP (type and cabinet), MOD: crossfade on any change of type */
         int k_cmp = (int)p[P_CMP_TYPE], k_amp = (int)p[P_AMP_TYPE], k_mod = (int)p[P_MOD_TYPE];
         if (k_amp) k_amp = k_amp * 8 + (int)clampf(p[P_AMP_CAB], 0, 4);
+        if (k_amp / 8 == AMP_NEURAL) k_amp |= ((int)clampf(p[P_AMP_MODEL], 0, 65535)) << 8;   /* new model = crossfade */
         int k_dly = (int)p[P_DLY_TYPE], k_rev = (int)p[P_REV_TYPE];
         if (k_dly) k_dly = k_dly * 8 + (k_dly == DLY_DUAL ? 0 : (int)clampf(p[P_DLY_MODE], 0, 2));
         {
@@ -1334,7 +1389,10 @@ static void fx_block(Eng *g, float *L, float *R, int n) {
                 if (run == 0) { if (sct == 2) mod_block(g, L, R, n, 0); continue; }
                 memcpy(g->TL, L, n * 4); memcpy(g->TR, R, n * 4);
                 if (sct == 0) comp_block(g, L, R, n, run);
-                else if (sct == 1) amp_block(g, L, R, n, run / 8, run % 8);
+                else if (sct == 1) {
+                    if ((run & 255) / 8 == AMP_NEURAL) neural_block(g, L, R, n, run % 8, run >> 8);
+                    else amp_block(g, L, R, n, (run & 255) / 8, run % 8);
+                }
                 else mod_block(g, L, R, n, run);
                 xf_mix(g->XG, g->TL, g->TR, L, R, n);
             }
@@ -1517,7 +1575,7 @@ API int eng_pull(Eng *g, float *out, int n) {
 API void eng_set_target(Eng *g, int frames) { g->target = frames; }
 
 /* Status: see STATUS_KEYS in brickambientfx.py */
-#define NSTATUS 45
+#define NSTATUS 46
 API int eng_status(Eng *g, float *o, int max) {
     float s[NSTATUS] = {
         g->in_pk[0], g->in_pk[1], g->out_pk[0], g->out_pk[1], g->load,
@@ -1530,7 +1588,8 @@ API int eng_status(Eng *g, float *o, int max) {
         g->cmp_gr_show, (float)g->gev, (float)g->glitch_count, g->frz_s, g->rv.tank_pk, (float)g->rv.tank_clip,
         (float)(g->sp_dly.xf.cur != 0 && (int)g->p[P_DLY_TYPE] == 0), (float)(g->sp_rev.xf.cur != 0 && (int)g->p[P_REV_TYPE] == 0),
         (float)g->cap_fmt_open, g->cap_max[0], g->cap_max[1],
-        g->tun_pk, g->perf_y, g->perf_x[0] + g->perf_x[1] + g->perf_x[2] + g->perf_x[3] + g->perf_x[4] };
+        g->tun_pk, g->perf_y, g->perf_x[0] + g->perf_x[1] + g->perf_x[2] + g->perf_x[3] + g->perf_x[4],
+        g->nx_load };
     int n = max < NSTATUS ? max : NSTATUS;
     memcpy(o, s, n * sizeof(float));
     return n;
@@ -1825,4 +1884,19 @@ API const char *eng_device(Eng *g) { return g->play_dev; }
 API const char *eng_cap_device(Eng *g) { return g->cap_dev; }
 API const char *eng_error(Eng *g) { return g->err; }
 API const char *eng_cap_error(Eng *g) { return g->cap_err; }
-API int bafx_version(void) { return 2; }
+API int bafx_version(void) { return 3; }
+
+/* ---------------------------------------------------------------- neural amp (1.4.0) */
+/* The app loads a model with libnamx in its own thread, then hands it over here with a new serial and puts
+ * the same serial in P_AMP_MODEL. A model handed over before but never taken is simply replaced. */
+API void eng_neural_set(Eng *g, void *fn, void *h, float norm, int serial) {
+    pthread_mutex_lock(&g->nx_lock);
+    g->nx_pend.fn = (NxFn)fn; g->nx_pend.h = h; g->nx_pend.norm = norm; g->nx_pend.serial = serial;
+    pthread_mutex_unlock(&g->nx_lock);
+}
+/* serials of the model in use and of the one waiting: the app frees every other model it loaded */
+API void eng_neural_state(Eng *g, int *out) {
+    pthread_mutex_lock(&g->nx_lock);
+    out[0] = g->nx_act.serial; out[1] = g->nx_pend.serial;
+    pthread_mutex_unlock(&g->nx_lock);
+}

@@ -1,0 +1,16 @@
+Models included with BrickAmbientFX 1.4 beta
+
+These files are not part of BrickAmbientFX and are not under its GPL licence. Each keeps its own licence.
+
+A2 example amp (NAM core).nam
+  From NeuralAmpModelerCore (example_models/A2.nam), by Steven Atkinson.
+  MIT License, Copyright (c) 2023 Steven Atkinson. https://github.com/sdatkinson/NeuralAmpModelerCore
+
+AIDA TW40 California Clean.json
+AIDA TW40 British Rhythm.json
+AIDA TW40 British Lead.json
+  Egnater Tweaker 40 models for AIDA-X, by deer ink studios.
+  Licence: CC BY-NC-ND 4.0 (https://creativecommons.org/licenses/by-nc-nd/4.0/).
+  Shared here unchanged, for free, with credit to the author. Do not sell them or share changed copies.
+
+Models you download yourself (for example from tone3000.com) have their own licences: check them before you share them.
