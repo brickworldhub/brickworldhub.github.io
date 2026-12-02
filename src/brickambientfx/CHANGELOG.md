@@ -11,7 +11,7 @@
 - Every model plays at about the same level: from the file's loudness, or measured at load when the file has none.
 - A on the Model row shows the model's type, size, CPU and level.
 - Changing model while you play has no click: the old model plays until the new one is ready, then they crossfade.
-- 4 free models included (NAM A2 example, 3 AIDA-X Egnater Tweaker 40 by deer ink studios), see models/LICENCES.txt.
+- No models in the zip: they are made by other people and have their own licences. Download the ones you like.
 - Your 1.3 presets sound the same.
 
 ## 1.4.0 beta 1-4 - 2026-11-30 / 12-01 (test versions, folder brickambientfx14)

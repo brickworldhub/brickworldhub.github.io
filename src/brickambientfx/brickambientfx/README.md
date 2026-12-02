@@ -132,8 +132,7 @@ works on the effect pages; Freeze included).
 
 AMP type **Neural** plays an amp model made with Neural Amp Modeler (NAM, `.nam` files) or AIDA-X (`.json` files).
 You can find NAM models on TONE3000 (tone3000.com). They are made by many people and each one has its own licence,
-so the app includes only four models you are free to share (see `models/LICENCES.txt`): download the ones you like
-and copy them into `brickambientfx/models/`.
+so the app does not include any: download the ones you like and copy them into `brickambientfx/models/`.
 
 If you tried the 1.4 beta, its models are in `brickambientfx14/models/`: move them to `brickambientfx/models/`. Then you
 can delete `brickambientfx14` and `BrickAmbientFX 1.4 beta.sh`.
