@@ -57,7 +57,7 @@ import pygame
 
 APP_NAME = "BRICKAMBIENTFX"
 EDITION = "SARTA EDITION"
-VERSION = "1.3.0"
+VERSION = "1.4.0"
 BETA = ""                           # e.g. "BETA 1" for a test version, "" for a final release
 SR = 48000
 BLOCK = 128                     # native processing block: 2.7 ms
@@ -99,6 +99,7 @@ CONFIG_FILE = os.path.join(HERE, "controls.json")
 SETTINGS_FILE = os.path.join(HERE, "settings.json")
 PRESETS_FILE = os.path.join(HERE, "presets.json")            # up to 1.1: the 16 presets, edited in place
 USER_FILE = os.path.join(HERE, "user_presets.json")          # since 1.2: only the user slots 16-127
+MODELS_DIR = os.path.join(HERE, "models")                     # since 1.4: neural amp models (.nam, AIDA-X .json)
 NUM_PRESETS = 128                # numbered 0-127 = MIDI program change
 NUM_FACTORY = 16                 # 0-15: factory presets, never overwritten
 NAME_CHARS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_ "
@@ -171,16 +172,19 @@ P_CMP_SWELL = Param("cmp_swell", "Swell time", "exp", 0.05, 5.0, 0.06, f_time)
 COMP_PARAMS = [P_CMP_TYPE, P_CMP_THR, P_CMP_RATIO, P_CMP_ATK, P_CMP_REL, P_CMP_MAKEUP, P_CMP_MIX, P_CMP_SWELL]
 
 # ---- AMP + CAB
-AMP_TYPES = ["Off", "Clean", "Crunch", "Lead", "Fuzz", "Lo-fi"]
+AMP_TYPES = ["Off", "Clean", "Crunch", "Lead", "Fuzz", "Lo-fi", "Neural"]
+AMP_NEURAL = 6
 CAB_TYPES = ["Off", "1x12", "2x12", "4x12", "Radio"]
 P_AMP_TYPE = Param("amp_type", "Type", "enum", opts=AMP_TYPES)
-P_AMP_GAIN = Param("amp_gain", {0: "Gain", 5: "Crush"}, "lin", 0, 1, 0.02, by="amp_type")
+P_AMP_GAIN = Param("amp_gain", {0: "Gain", 5: "Crush", 6: "Input"}, "lin", 0, 1, 0.02, by="amp_type")
 P_AMP_BASS = Param("amp_bass", "Bass", "lin", 0, 1, 1 / 48, f_tone)
 P_AMP_MID = Param("amp_mid", "Middle", "lin", 0, 1, 1 / 48, f_tone)
 P_AMP_TREBLE = Param("amp_treble", "Treble", "lin", 0, 1, 1 / 48, f_tone)
 P_AMP_CAB = Param("amp_cab", "Cabinet", "enum", opts=CAB_TYPES)
 P_AMP_LEVEL = Param("amp_level", "Level", "lin", 0, 1.5, 0.02, f_gain)
 AMP_PARAMS = [P_AMP_TYPE, P_AMP_GAIN, P_AMP_BASS, P_AMP_MID, P_AMP_TREBLE, P_AMP_CAB, P_AMP_LEVEL]
+# 1.4.0 neural amp: the model file (in models/), stored in the preset by name; not a MIDI target
+P_AMP_MODEL = Param("amp_model", "Model", "model")
 
 # ---- MOD
 MOD_TYPES = ["Off", "Chorus", "Ensemble", "Flanger", "Phaser", "Tremolo", "Auto-pan", "Vibrato", "Glitch"]
@@ -244,7 +248,7 @@ PRESETS_VERSION = 1
 PRESET_DEFAULTS = dict(on=1, tempo=90.0, routing=0, balance=0.5, spread=0.0, owidth=1.0, freeze=0,
                        cmp_type=0, cmp_thr=-24.0, cmp_ratio=3.0, cmp_atk=0.01, cmp_rel=0.25, cmp_makeup=3.0,
                        cmp_mix=1.0, cmp_swell=0.6,
-                       amp_type=0, amp_gain=0.3, amp_bass=0.5, amp_mid=0.5, amp_treble=0.5, amp_cab=0, amp_level=1.0,
+                       amp_type=0, amp_gain=0.3, amp_bass=0.5, amp_mid=0.5, amp_treble=0.5, amp_cab=0, amp_level=1.0, amp_model="",
                        mod_type=0, mod_rate=0.5, mod_sync=0, mod_depth=0.5, mod_color=0.5, mod_mix=0.5,
                        dly_type=1, dly_time=0.48, dly_sync=0, dly_fb=0.45, dly_mix=0.3, dly_mode=1, dly_width=1.0,
                        dly_hicut=6000.0, dly_locut=120.0, dly_moddepth=0.2, dly_modrate=0.5, dly_color=0.3,
@@ -373,13 +377,14 @@ ENGINE_KEYS = ["on", "ingain", "outgain", "route", "trails", "freeze", "routing"
                "mod_type", "mod_rate", "mod_depth", "mod_color", "mod_mix",
                "dly_type", "dly_time", "dly_fb", "dly_mix", "dly_mode", "dly_width", "dly_hicut", "dly_locut",
                "dly_moddepth", "dly_modrate", "dly_color",
-               "rev_type", "rev_decay", "rev_pre", "rev_damp", "rev_locut", "rev_mod", "rev_color", "rev_mix"]
+               "rev_type", "rev_decay", "rev_pre", "rev_damp", "rev_locut", "rev_mod", "rev_color", "rev_mix",
+               "amp_model"]          # amp_model: the engine gets the serial of the loaded model, not the file name
 STATUS_KEYS = ["in_l", "in_r", "out_l", "out_r", "load", "underruns", "cap_xruns", "rs_under", "fill", "ppm",
                "cap_open", "play_open", "rt", "cap_period", "play_buffer", "cur_time", "blocks", "cap_rate",
                "target", "priming", "cap_ch", "rs_over", "play_period", "rt_cap", "cap_frames", "cap_reads", "cap_raw",
                "cap_buffer", "cap_opens", "wpos", "nan_resets", "gr", "glitch_ev", "glitch_count", "frz", "tank_pk",
                "tank_clip", "dly_tail", "rev_tail", "cap_fmt", "cap_max_l", "cap_max_r",
-               "tun_pk", "perf_y", "perf_x"]
+               "tun_pk", "perf_y", "perf_x", "nx_load"]
 GLITCH_NAMES = ["", "REPEAT", "REVERSE", "OCTAVE", "STOP", "DROP"]
 
 
@@ -538,6 +543,8 @@ def load_lib():
     lib.eng_scope.restype, lib.eng_scope.argtypes = ci, [vp, vp, ci]
     lib.eng_tuner.restype, lib.eng_tuner.argtypes = None, [vp, ci, ci]
     lib.eng_tuner_read.restype, lib.eng_tuner_read.argtypes = ci, [vp, vp, ci]
+    lib.eng_neural_set.restype, lib.eng_neural_set.argtypes = None, [vp, vp, vp, C.c_float, ci]
+    lib.eng_neural_state.restype, lib.eng_neural_state.argtypes = None, [vp, vp]
     for fn in ("eng_device", "eng_cap_device", "eng_error", "eng_cap_error"):
         getattr(lib, fn).restype, getattr(lib, fn).argtypes = cs, [vp]
     print(f"dsp: native {name} (version {lib.bafx_version()})", flush=True)
@@ -612,6 +619,162 @@ class Engine:
 
     def text(self, fn):
         return getattr(self.lib, fn)(self.h).decode(errors="replace")
+
+
+# ---------- neural amp (1.4.0)
+NX_MAX_COST = 45.0      # % of one core measured at load: above this the model is refused (the effects need the rest)
+NX_WARN_COST = 30.0     # above this it plays, with a warning
+NX_EXTS = (".nam", ".json")
+
+
+def model_files():
+    try:
+        return sorted((f for f in os.listdir(MODELS_DIR) if f.lower().endswith(NX_EXTS) and not f.startswith(".")),
+                      key=str.lower)
+    except OSError:
+        return []
+
+
+_MODEL_CHARS = set("ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.,-+()&' ")
+
+
+def short_model(name, n=22):
+    """File name as the LCD can show it: no extension, upper case, characters the font lacks become spaces."""
+    base = os.path.splitext(name)[0].upper().replace("_", " ")
+    base = " ".join("".join(c if c in _MODEL_CHARS else " " for c in base).split()) or "MODEL"
+    return base if len(base) <= n else base[:n - 1].rstrip() + "."
+
+
+class NeuralAmp:
+    """Loads neural amp models (libnamx: NAM + AIDA-X) in a thread and hands them to the engine.
+    Each load gets a new serial; the engine crossfades to it when P_AMP_MODEL says that serial.
+    Models the engine no longer uses are freed here (never while the audio thread may touch them)."""
+
+    def __init__(self, engine):
+        self.engine = engine
+        self.lib = None
+        self.err = ""
+        try:
+            import ctypes as C
+            import platform
+            m = platform.machine().lower()
+            name = {"aarch64": "libnamx_aarch64.so", "arm64": "libnamx_aarch64.so", "x86_64": "libnamx_x86_64.so",
+                    "amd64": "libnamx_x86_64.so"}.get(m, "")
+            lib = C.CDLL(os.path.join(HERE, "native", name))
+            lib.namx_load.restype, lib.namx_load.argtypes = C.c_void_p, [C.c_char_p, C.c_char_p, C.c_int, C.c_float]
+            lib.namx_free.restype, lib.namx_free.argtypes = None, [C.c_void_p]
+            self.fn = C.cast(lib.namx_process, C.c_void_p).value
+            self.C = C
+            self.lib = lib
+            print(f"neural: {name} (version {lib.namx_version()}), models in {MODELS_DIR}", flush=True)
+            try:
+                cf = "/sys/devices/system/cpu/cpu0/cpufreq/"
+                rd = lambda n: open(cf + n).read().strip()
+                print(f"neural: cpu {int(rd('scaling_cur_freq')) // 1000} MHz (max {int(rd('scaling_max_freq')) // 1000}, "
+                      f"governor {rd('scaling_governor')})", flush=True)
+            except Exception:
+                pass
+        except Exception as e:
+            self.err = str(e)
+            print("neural: library not loaded:", e, flush=True)
+        self.serial = 0             # serial of the model that plays for `name` (0 = none)
+        self.name = ""              # file the current serial belongs to
+        self.state = "none"         # none / wait / loading / ok / missing / heavy / error / nolib
+        self.info = {}
+        self.want = ""
+        self.t_want = 0.0
+        self.busy = False
+        self.result = None
+        self.handles = {}           # serial -> handle
+        self.next_serial = 1
+        self.t_gc = 0.0
+        self.toast = None           # message for the app to show
+        self.max_cost, self.warn_cost = NX_MAX_COST, NX_WARN_COST   # set by the app from settings.json
+        os.makedirs(MODELS_DIR, exist_ok=True)
+
+    def request(self, name):
+        """The preset wants this model ("" = none). Loads after a short pause, so stepping through files is quick."""
+        if name == self.want:
+            return
+        self.want = name
+        self.t_want = time.time()
+        if not name:
+            self.serial, self.name, self.state, self.info = 0, "", "none", {}
+        elif self.lib is None:
+            self.serial, self.name, self.state = 0, name, "nolib"
+        else:
+            self.state = "wait"
+
+    def _load(self, name):
+        path = os.path.join(MODELS_DIR, name)
+        buf = self.C.create_string_buffer(600)
+        t0 = time.time()
+        h = self.lib.namx_load(path.encode(), buf, 600, self.max_cost)
+        info = dict(kv.split("=", 1) for kv in buf.value.decode(errors="replace").split(";") if "=" in kv)
+        info["load_ms"] = f"{(time.time() - t0) * 1000:.0f}"
+        self.result = (name, h, info)
+
+    def tick(self):
+        now = time.time()
+        if self.result is not None:
+            name, h, info = self.result
+            self.result, self.busy = None, False
+            print(f"neural: {name}: {info}", flush=True)
+            if name != self.want:                       # the user moved on meanwhile
+                if h:
+                    self.lib.namx_free(h)
+            elif h:
+                sn = self.next_serial
+                self.next_serial = sn % 60000 + 1
+                self.handles[sn] = h
+                db = float(info.get("norm", 0))
+                self.engine.lib.eng_neural_set(self.engine.h, self.fn, h, 10 ** (db / 20), sn)
+                self.serial, self.name, self.info = sn, name, info
+                cost = float(info.get("cost", 0))
+                self.state = "ok"
+                tag = f"{info.get('kind', '')} {info.get('size', '')}".strip()
+                if cost > self.warn_cost:
+                    self.toast = (f"HEAVY MODEL {tag} CPU {cost:.0f}%: MAY CLICK", 4)
+                else:
+                    self.toast = (f"{short_model(name, 18)}  {tag}  CPU {cost:.0f}%", 2.5)
+            else:
+                self.serial, self.name, self.info = 0, name, info
+                err = info.get("error", "ERROR")
+                self.state = ("missing" if "NOT FOUND" in err else "heavy" if "HEAVY" in err else "error")
+                extra = f": {info['size']} CPU {float(info['cost']):.0f}%" if "cost" in info and "size" in info else ""
+                self.toast = (f"{err}{extra}" if extra else f"{short_model(name, 16)}: {err}", 4)
+        if (self.state == "wait" and not self.busy and self.lib is not None and now - self.t_want > 0.35
+                and self.want):
+            self.busy = True
+            self.state = "loading"
+            threading.Thread(target=self._load, args=(self.want,), daemon=True).start()
+        if now - self.t_gc > 0.5 and self.handles:
+            self.t_gc = now
+            st = np.zeros(2, np.int32)
+            self.engine.lib.eng_neural_state(self.engine.h, st.ctypes.data)
+            keep = {int(st[0]), int(st[1]), self.serial}
+            for sn in [k for k in self.handles if k not in keep]:
+                self.lib.namx_free(self.handles.pop(sn))
+
+    def engine_serial(self, p):
+        """What the engine gets in amp_model: the serial of the model of this preset once it is ready. While the
+        next one loads, the one before keeps playing (no gap); a model that failed plays nothing (dry)."""
+        if int(p["amp_type"]) != AMP_NEURAL:
+            return 0
+        if self.state == "ok" and self.name == p["amp_model"]:
+            return self.serial
+        return self.serial if self.state in ("wait", "loading") else 0
+
+    def label(self, name):
+        if not name:
+            return "None (L/R)"
+        if name != self.want or self.state in ("wait", "loading"):
+            return "Loading..."
+        return short_model(name)            # what went wrong (not found, too heavy...) shows in the graph and a toast
+
+    def status(self, name):
+        return {"missing": "NOT FOUND", "heavy": "TOO HEAVY", "error": "ERROR", "nolib": "NO LIBRARY"}.get(
+            self.state, "") if name == self.want else ""
 
 
 def capture_cards():
@@ -1328,12 +1491,14 @@ class App:
               flush=True)
 
         self._lcds = {}
+        self.import_from_stable()
         self.load_settings()
         self.lcd = self.make_lcd()
         self.splash("1/3  Loading presets")
         self.load_presets()
         self.splash("2/3  Starting audio")
         self.engine = Engine(load_lib())
+        self.nx = NeuralAmp(self.engine)
         self.cur_card = None
         self.cur_dev = 0
         self.mixer_done = set()
@@ -1482,10 +1647,28 @@ class App:
         return lcd
 
     # ---------- settings and presets
+    def import_from_stable(self):
+        """The 1.4 betas lived in their own folder (brickambientfx14). When a copy runs from another folder than
+        brickambientfx, on its first start it copies your settings (MIDI map,
+        tuner, input...) and your presets from the stable app next to it (../brickambientfx), if this folder has none.
+        The stable app's files are only read, never changed."""
+        src = os.path.join(os.path.dirname(HERE), "brickambientfx")
+        if os.path.abspath(src) == os.path.abspath(HERE):
+            return
+        for fn in ("settings.json", "user_presets.json"):
+            dst = os.path.join(HERE, fn)
+            if os.path.exists(dst) or not os.path.isfile(os.path.join(src, fn)):
+                continue
+            try:
+                shutil.copyfile(os.path.join(src, fn), dst)
+                print(f"import: {fn} copied from ../brickambientfx", flush=True)
+            except Exception as e:
+                print(f"import: {fn} not copied:", e, flush=True)
+
     def load_settings(self):
         self.ui = dict(display=0, latency=0, source="auto", route=0, ingain=1.0, outgain=1.0, volume=1.0,
                        trails=1, preset=0, clock=1, ccmap={}, usb_card="", usb_dev=0, usb_devs={},
-                       play_target=3, tune_ref=440, tune_mute=0)
+                       play_target=3, tune_ref=440, tune_mute=0, nx_max_cost=NX_MAX_COST, nx_warn_cost=NX_WARN_COST)
         try:
             with open(SETTINGS_FILE) as f:
                 d = json.load(f)
@@ -1505,6 +1688,12 @@ class App:
             u["play_target"], u["tune_ref"], u["tune_mute"] = 3, 440, 0
         for k, lo, hi in (("ingain", 0, 4), ("outgain", 0, 1.5), ("volume", 0, 1)):
             u[k] = float(clamp(float(u[k]), lo, hi))
+        # neural amp limits (% of one core measured at load): only in settings.json, for tests
+        for k, dv in (("nx_max_cost", NX_MAX_COST), ("nx_warn_cost", NX_WARN_COST)):
+            try:
+                u[k] = float(clamp(float(u[k]), 5, 200))
+            except (TypeError, ValueError):
+                u[k] = dv
         u["usb_card"] = str(u["usb_card"] or "")
         try:
             u["usb_dev"] = max(0, int(u["usb_dev"]))
@@ -1538,6 +1727,10 @@ class App:
                     prm = v.get("params", {})
                     self.user[i] = {"name": clean_name(v.get("name", "")) or f"USER {i}",
                                     "params": dict(PRESET_DEFAULTS, **{k2: v2 for k2, v2 in prm.items() if k2 in PRESET_DEFAULTS})}
+                    am = self.user[i]["params"]["amp_model"]
+                    self.user[i]["params"]["amp_model"] = os.path.basename(am) if isinstance(am, str) else ""
+                    if int(self.user[i]["params"]["amp_type"]) > AMP_NEURAL:
+                        self.user[i]["params"]["amp_type"] = 0
             print(f"presets: {len(self.user)} user presets", flush=True)
         except FileNotFoundError:
             self.migrate_old_presets()
@@ -1559,7 +1752,7 @@ class App:
         for i, pr in enumerate(d.get("presets", [])[:NUM_FACTORY]):
             pr = dict(PRESET_DEFAULTS, **{k: v for k, v in pr.items() if k in PRESET_DEFAULTS})
             base = FACTORY[i]
-            changed = [k for k in PRESET_DEFAULTS if k not in NO_EDIT_KEYS and
+            changed = [k for k in PRESET_DEFAULTS if k not in NO_EDIT_KEYS and not isinstance(base[k], str) and
                        abs(float(pr[k]) - float(base[k])) > 1e-6]
             if not changed:
                 continue
@@ -2022,6 +2215,7 @@ class App:
         v["mod_rate"] = mod_rate_hz(p, b)
         v["trails"], v["route"], v["ingain"] = u["trails"], u["route"], u["ingain"]
         v["outgain"] = u["outgain"] * u["volume"] ** 2
+        v["amp_model"] = self.nx.engine_serial(p) if hasattr(self, "nx") else 0
         return v
 
     def push(self):
@@ -2032,6 +2226,7 @@ class App:
         every 5 s when something changed. This is what to read when there is no sound."""
         t0, last, last_frames, last_key = time.time(), 0.0, -1.0, None
         last_opens, level_at = 0, 0.0
+        t_nx = 0.0
         while True:
             time.sleep(1.0)
             e, now = self.engine, time.time()
@@ -2077,6 +2272,13 @@ class App:
                       f"nan_resets={int(s['nan_resets'])} rev_tank_peak={s['tank_pk']:.2f} rev_tank_clips={int(s['tank_clip'])}",
                       flush=True)
                 last_key = key
+            # neural amp: what plays and what it costs, every 5 s (1.4.0 beta 3)
+            nx = getattr(self, "nx", None)
+            if nx and int(self.p["amp_type"]) == AMP_NEURAL and now - t_nx >= 5:
+                t_nx = now
+                print(f"neural: playing '{nx.name}' {nx.info.get('size', '')} state={nx.state} model_cpu={s['nx_load'] * 100:.0f}% "
+                      f"total_cpu={s['load'] * 100:.0f}% underruns={int(s['underruns'])} in_under={int(s['rs_under'])}",
+                      flush=True)
 
     # ---------- params
     def page_layout(self):
@@ -2098,6 +2300,9 @@ class App:
                 left = [P_CMP_TYPE, P_CMP_THR, P_CMP_RATIO, P_CMP_ATK]
             return [[("COMP", left)], [("OUTPUT", [P_CMP_REL, P_CMP_MAKEUP, P_CMP_MIX])]]
         if name == "AMP":
+            if int(p["amp_type"]) == AMP_NEURAL:
+                return [[("AMP", [P_AMP_TYPE, P_AMP_MODEL, P_AMP_GAIN, P_AMP_CAB, P_AMP_LEVEL])],
+                        [("TONE", [P_AMP_BASS, P_AMP_MID, P_AMP_TREBLE])]]
             return [[("AMP", [P_AMP_TYPE, P_AMP_GAIN, P_AMP_CAB, P_AMP_LEVEL])],
                     [("TONE", [P_AMP_BASS, P_AMP_MID, P_AMP_TREBLE])]]
         if name == "MOD":
@@ -2131,6 +2336,10 @@ class App:
             return f"Input {self.in_number(self.cur_card, self.cur_dev)}" + (f"/{n}" if n > 1 else "")
         if p.kind == "preset":
             return f"{self.ui['preset']}{'*' if self.edited else ''} {self.preset_name()}"
+        if p.kind == "model":
+            if not self.p["amp_model"] and not model_files():
+                return "None: add files"
+            return self.nx.label(self.p["amp_model"])
         if p.kind == "action":
             if p.key == "ccmap":
                 return f"{len(self.ui['ccmap'])} CC"
@@ -2152,6 +2361,8 @@ class App:
             return f"{1000 / max(mod_rate_hz(pr), 0.5):.0f} ms"
         if p.key == "cmp_ratio" and int(pr["cmp_type"]) == 3:
             return "Limit"
+        if p.key == "amp_gain" and int(pr["amp_type"]) == AMP_NEURAL:
+            return f"{(pr['amp_gain'] - 0.5) * 36:+.1f} dB"
         v = self.target(p)[p.key]
         if p.kind == "enum":
             return p.opts[int(v)]
@@ -2179,6 +2390,18 @@ class App:
         if p.kind == "preset":
             self.step_preset(direction)
             return
+        if p.kind == "model":
+            files = model_files()
+            if not files:
+                self.show_toast("NO MODELS: COPY .NAM / AIDA-X .JSON FILES TO BRICKAMBIENTFX/MODELS", 4)
+                return
+            cur = self.p["amp_model"]
+            i = files.index(cur) if cur in files else (-1 if direction > 0 else len(files))
+            j = clamp(i + direction, 0, len(files) - 1)
+            if files[j] != cur:
+                self.p["amp_model"] = files[j]
+                self.mark_edited(p.key)
+            return
         if p.kind == "action":
             return
         d = self.target(p)
@@ -2192,6 +2415,8 @@ class App:
             v = round(clamp(v + direction * step, p.lo, p.hi), 6)
             if p.step >= 1:
                 v = int(v)
+        if p.key == "amp_type" and v == AMP_NEURAL and int(d[p.key]) != AMP_NEURAL:
+            d["amp_gain"] = 0.5                   # neural input starts at 0 dB (the built-in amps' gain means something else)
         d[p.key] = v
         if p.scope == "ui":
             self.save_settings()
@@ -2215,6 +2440,39 @@ class App:
             self.ui["ccmap"] = {}
             self.save_settings()
             self.show_toast("CC map cleared")
+
+    def show_model_info(self):
+        n = len(model_files())
+        nx, name = self.nx, self.p["amp_model"]
+        if not name:
+            self.show_toast(f"{n} MODEL FILES IN BRICKAMBIENTFX/MODELS", 3)
+        elif nx.name == name and nx.info:
+            i = nx.info
+            cost = f"CPU {float(i['cost']):.0f}%" if "cost" in i else ""
+            err = i.get("error", "")
+            lvl = ""
+            if "norm" in i:
+                lvl = f"LEVEL {float(i['norm']):+.0f}DB{' AUTO' if i.get('norm_src') == 'auto' else ''}"
+            self.show_toast(f"{i.get('kind', '')} {i.get('size', '')} {cost} {lvl} {err}  ({n} FILES)".replace("  ", " ").replace("  ", " "), 4)
+        else:
+            self.show_toast(f"{nx.label(name)}  ({n} FILES)", 3)
+
+    def update_neural(self):
+        """Neural amp: load the model the preset asks for; show what happened."""
+        p = self.p
+        self.nx.max_cost, self.nx.warn_cost = self.ui["nx_max_cost"], self.ui["nx_warn_cost"]
+        if int(p["amp_type"]) == AMP_NEURAL:
+            if not p["amp_model"]:
+                files = model_files()
+                if files:
+                    p["amp_model"] = files[0]
+            self.nx.request(p["amp_model"])
+        self.nx.tick()
+        if self.nx.toast:
+            if int(p["amp_type"]) == AMP_NEURAL:
+                self.show_toast(*self.nx.toast)
+            self.nx.toast = None
+            self.dirty = True
 
     def show_toast(self, msg, secs=2.0):
         self.dirty = True
@@ -2420,11 +2678,15 @@ class App:
         elif btn == "r1" and not repeat:
             self.page = (self.page + 1) % len(PAGES)
         elif btn == "a":
-            if p.kind == "action":
+            if p.kind == "model":
+                self.show_model_info()
+            elif p.kind == "action":
                 self.do_action(p.key)
             elif p.kind == "enum" and (p.scope == "fx" or p.key in ("trails", "clock")):
                 d = self.target(p)
                 d[p.key] = (int(d[p.key]) + 1) % len(p.opts)
+                if p.key == "amp_type" and d[p.key] == AMP_NEURAL:
+                    d["amp_gain"] = 0.5
                 if p.scope == "ui":
                     self.save_settings()
                 else:
@@ -3314,9 +3576,47 @@ class App:
         amt = p["amp_gain"]
         L.text(x + 4, y + 3, AMP_TYPES[t].upper(), scale=2)
         L.rtext(x + w - 4, y + 3, f"CAB {CAB_TYPES[int(p['amp_cab'])].upper()}")
-        L.rtext(x + w - 4, y + 12, f"{P_AMP_GAIN.lab(p).upper()} {amt * 100:.0f}%")
-        # left: transfer curve
+        gtxt = f"{(amt - 0.5) * 36:+.0f} DB" if t == AMP_NEURAL else f"{amt * 100:.0f}%"
+        L.rtext(x + w - 4, y + 12, f"{P_AMP_GAIN.lab(p).upper()} {gtxt}")
         gx0, gx1, top, bot = x + 6, x + 76, y + 22, y + h - 4
+        if t == AMP_NEURAL:
+            # left: what is loaded and what it costs
+            nx, name = self.nx, p["amp_model"]
+            i = nx.info if nx.name == name else {}
+            lines = []
+            if not name:
+                lines = ["NO MODEL", "ADD FILES TO", "MODELS/"]
+            elif nx.state == "ok" and i:
+                live = self.engine.s.get("nx_load", 0.0) * 100
+                lines = [i.get("kind", ""), i.get("size", ""), f"CPU {live:.0f}%" if live > 0 else f"CPU {float(i.get('cost', 0)):.0f}%"]
+            else:
+                lines = [nx.status(name) or nx.label(name).upper()]
+                if i.get("size"):
+                    lines.append(i["size"])
+                if i.get("cost"):
+                    lines.append(f"CPU {float(i['cost']):.0f}%")
+            for k, ln in enumerate(lines[:4]):
+                L.text(gx0, top + 1 + k * 9, L.fit(ln.upper(), gx1 - gx0 + 10))
+        else:
+            self.draw_amp_curve(gx0, gx1, top, bot, t, amt)
+        # right: tone stack + cabinet response, 40 Hz .. 12 kHz, -24 .. +12 dB
+        ex0, ex1 = x + 92, x + w - 6
+        n = ex1 - ex0
+        f = 40 * (12000 / 40) ** (np.arange(n) / (n - 1))
+        resp = (_bq("ls", 150, .7, (p["amp_bass"] - .5) * 24, f) + _bq("peak", 750, .7, (p["amp_mid"] - .5) * 24, f)
+                + _bq("hs", 3200, .7, (p["amp_treble"] - .5) * 24, f))
+        for kind, fc, q, db in CAB_FILTERS[int(p["amp_cab"])]:
+            resp = resp + _bq(kind, fc, q, db, f)
+        zero = top + int((bot - top) * 12 / 36)
+        L.hline(ex0, zero, n, dotted=True)
+        for fm in (100, 1000, 10000):
+            L.vline(ex0 + int(math.log(fm / 40) / math.log(300) * (n - 1)), bot - 2, 3)
+        self.curve(ex0, zero - np.clip(resp, -24, 12) / 36 * (bot - top))
+        L.text(ex0, top, "EQ + CAB")
+
+    def draw_amp_curve(self, gx0, gx1, top, bot, t, amt):
+        """Left half of the AMP graph: the built-in amp's transfer curve."""
+        L = self.lcd
         mid_x, mid_y = (gx0 + gx1) // 2, (top + bot) // 2
         L.hline(gx0, mid_y, gx1 - gx0, dotted=True)
         L.vline(mid_x, top, bot - top, dotted=True)
@@ -3337,20 +3637,6 @@ class App:
                 ys = np.tanh(3 * ys)
         ys = ys / max(1e-6, np.abs(ys).max())
         self.curve(gx0, mid_y - ys * (bot - top) / 2)
-        # right: tone stack + cabinet response, 40 Hz .. 12 kHz, -24 .. +12 dB
-        ex0, ex1 = x + 92, x + w - 6
-        n = ex1 - ex0
-        f = 40 * (12000 / 40) ** (np.arange(n) / (n - 1))
-        resp = (_bq("ls", 150, .7, (p["amp_bass"] - .5) * 24, f) + _bq("peak", 750, .7, (p["amp_mid"] - .5) * 24, f)
-                + _bq("hs", 3200, .7, (p["amp_treble"] - .5) * 24, f))
-        for kind, fc, q, db in CAB_FILTERS[int(p["amp_cab"])]:
-            resp = resp + _bq(kind, fc, q, db, f)
-        zero = top + int((bot - top) * 12 / 36)
-        L.hline(ex0, zero, n, dotted=True)
-        for fm in (100, 1000, 10000):
-            L.vline(ex0 + int(math.log(fm / 40) / math.log(300) * (n - 1)), bot - 2, 3)
-        self.curve(ex0, zero - np.clip(resp, -24, 12) / 36 * (bot - top))
-        L.text(ex0, top, "EQ + CAB")
 
     def track_glitch(self):
         s = self.engine.s
@@ -3379,6 +3665,7 @@ class App:
             self.handle_midi()
             self.check_card()
             self.update_play()
+            self.update_neural()
             self.push()
             self.engine.refresh()
             self.track_glitch()

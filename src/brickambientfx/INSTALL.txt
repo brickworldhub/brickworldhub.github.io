@@ -1,4 +1,4 @@
-BrickAmbientFX v1.3.0 (Sarta Edition) - TrimUI Brick and Anbernic RG40XXV (KNULLI)
+BrickAmbientFX v1.4.0 (Sarta Edition) - TrimUI Brick and Anbernic RG40XXV (KNULLI)
 
 1. Copy everything in this folder (BrickAmbientFX.sh, the .keys files and the
    brickambientfx folder) to roms/ports on the SD card. If an older version is
@@ -16,6 +16,12 @@ START saves the preset you play to one of your slots (16-127), with a name.
 Presets 0-15 are the factory presets and always stay as they are.
 SELECT + START closes the app.
 If something goes wrong, brickambientfx/log.txt says why.
+
+New in 1.4: neural amp models. Copy .nam files (for example from tone3000.com)
+or AIDA-X .json files into brickambientfx/models, then on the AMP page choose
+Type: Neural and pick a model with left / right.
+Tried the 1.4 beta? Move your models from brickambientfx14/models to
+brickambientfx/models, then delete brickambientfx14 and "BrickAmbientFX 1.4 beta.sh".
 
 RG40XXV: the USB-C port is the only port, so the console can't charge while a
 USB card is plugged in (unless you use a powered hub). Charge it first.
