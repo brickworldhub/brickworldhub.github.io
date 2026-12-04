@@ -57,8 +57,8 @@ import pygame
 
 APP_NAME = "BRICKAMBIENTFX"
 EDITION = "SARTA EDITION"
-VERSION = "1.4.0"
-BETA = ""                           # e.g. "BETA 1" for a test version, "" for a final release
+VERSION = "1.8.0"
+BETA = ""                         # e.g. "BETA 1" for a test version, "" for a final release
 SR = 48000
 BLOCK = 128                     # native processing block: 2.7 ms
 SCREEN_W, SCREEN_H = 1024, 768
@@ -100,6 +100,7 @@ SETTINGS_FILE = os.path.join(HERE, "settings.json")
 PRESETS_FILE = os.path.join(HERE, "presets.json")            # up to 1.1: the 16 presets, edited in place
 USER_FILE = os.path.join(HERE, "user_presets.json")          # since 1.2: only the user slots 16-127
 MODELS_DIR = os.path.join(HERE, "models")                     # since 1.4: neural amp models (.nam, AIDA-X .json)
+IRS_DIR = os.path.join(HERE, "irs")                           # since 1.6: cabinet impulse responses (.wav)
 NUM_PRESETS = 128                # numbered 0-127 = MIDI program change
 NUM_FACTORY = 16                 # 0-15: factory presets, never overwritten
 NAME_CHARS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_ "
@@ -128,6 +129,9 @@ def f_db(v): return f"{v:+.1f} dB" if abs(v) < 10 else f"{v:+.0f} dB"
 def f_bpm(v): return f"{v:.0f} BPM"
 def f_hicut(v): return "Off" if v >= 19000 else (f"{v:.0f} Hz" if v < 1000 else f"{v / 1000:.1f} kHz")
 def f_locut(v): return "Off" if v <= 21 else f"{v:.0f} Hz"
+def f_hicut(v): return "Off" if v >= 19900 else (f"{v / 1000:.1f} kHz" if v < 10000 else f"{v / 1000:.0f} kHz")
+def f_hz(v): return f"{v:.0f} Hz" if v < 1000 else f"{v / 1000:.1f} kHz" if v < 10000 else f"{v / 1000:.0f} kHz"
+def f_q(v): return f"Q {v:.1f}"
 def f_rate(v): return f"{v:.2f} Hz"
 def f_ratio(v): return f"{v:.1f}:1" if v < 10 else f"{v:.0f}:1"
 def f_tone(v): return f"{(v - 0.5) * 24:+.0f} dB"
@@ -174,7 +178,8 @@ COMP_PARAMS = [P_CMP_TYPE, P_CMP_THR, P_CMP_RATIO, P_CMP_ATK, P_CMP_REL, P_CMP_M
 # ---- AMP + CAB
 AMP_TYPES = ["Off", "Clean", "Crunch", "Lead", "Fuzz", "Lo-fi", "Neural"]
 AMP_NEURAL = 6
-CAB_TYPES = ["Off", "1x12", "2x12", "4x12", "Radio"]
+CAB_TYPES = ["Off", "1x12", "2x12", "4x12", "Radio", "IR"]
+CAB_IR = 5
 P_AMP_TYPE = Param("amp_type", "Type", "enum", opts=AMP_TYPES)
 P_AMP_GAIN = Param("amp_gain", {0: "Gain", 5: "Crush", 6: "Input"}, "lin", 0, 1, 0.02, by="amp_type")
 P_AMP_BASS = Param("amp_bass", "Bass", "lin", 0, 1, 1 / 48, f_tone)
@@ -185,6 +190,8 @@ P_AMP_LEVEL = Param("amp_level", "Level", "lin", 0, 1.5, 0.02, f_gain)
 AMP_PARAMS = [P_AMP_TYPE, P_AMP_GAIN, P_AMP_BASS, P_AMP_MID, P_AMP_TREBLE, P_AMP_CAB, P_AMP_LEVEL]
 # 1.4.0 neural amp: the model file (in models/), stored in the preset by name; not a MIDI target
 P_AMP_MODEL = Param("amp_model", "Model", "model")
+# 1.6.0 cabinet IR: the .wav file (in irs/), used when Cabinet = IR; stored in the preset by name; not a MIDI target
+P_AMP_IR = Param("amp_ir", "IR", "ir")
 
 # ---- MOD
 MOD_TYPES = ["Off", "Chorus", "Ensemble", "Flanger", "Phaser", "Tremolo", "Auto-pan", "Vibrato", "Glitch"]
@@ -193,9 +200,11 @@ P_MOD_RATE = Param("mod_rate", {0: "Rate", 8: "Slices"}, "exp", 0.05, 20.0, 0.05
 P_MOD_SYNC = Param("mod_sync", "Sync", "enum", opts=[s for s, _ in SYNC])
 P_MOD_DEPTH = Param("mod_depth", {0: "Depth", 8: "Chance"}, "lin", 0, 1, 0.02, by="mod_type")
 P_MOD_COLOR = Param("mod_color", {0: "Color", 1: "Spread", 2: "Spread", 3: "Feedback", 4: "Feedback", 5: "Shape",
-                                  6: "Shape", 7: "Drift", 8: "Variety"}, "lin", 0, 1, 0.02, by="mod_type")
+                                  6: "Shape", 7: "Drift", 8: "Intensity"}, "lin", 0, 1, 0.02, by="mod_type")
 P_MOD_MIX = Param("mod_mix", "Mix", "lin", 0, 1, 0.02)
 MOD_PARAMS = [P_MOD_TYPE, P_MOD_RATE, P_MOD_SYNC, P_MOD_DEPTH, P_MOD_COLOR, P_MOD_MIX]
+P_GL_EVENTS = Param("gl_events", "Events", "events")                 # glitch only (1.5.0); A opens the grid
+P_GL_TRIG = Param("gl_trig", "Trigger", "enum", opts=["Clock", "Attack", "Both"])
 
 # ---- DELAY
 DLY_TYPES = ["Off", "Digital", "Tape", "Analog", "Dual", "Reverse", "Shimmer"]
@@ -211,7 +220,7 @@ P_WIDTH = Param("dly_width", "Width", "lin", 0, 1, 0.05)
 P_HICUT = Param("dly_hicut", "Hi cut", "exp", 1000, 20000, 0.05, f_hicut)
 P_LOCUT = Param("dly_locut", "Lo cut", "exp", 20, 1000, 0.06, f_locut)
 P_MODD = Param("dly_moddepth", "Mod depth", "lin", 0, 1, 0.05)
-P_MODR = Param("dly_modrate", "Mod rate", "exp", 0.1, 5.0, 0.06, f_rate)
+P_MODR = Param("dly_modrate", "Mod rate", "modrate", 0.1, 5.0, 0.06, f_rate)   # 1.8: A = sync to the tempo
 P_DLY_COLOR = Param("dly_color", {0: "Color", 1: "Diffuse", 2: "Age", 3: "Age", 4: "R ratio", 5: "Diffuse", 6: "Octave"},
                     "lin", 0, 1, 0.02, by="dly_type")
 DELAY_PARAMS = [P_DLY_TYPE, P_TIME, P_TEMPO, P_SYNC, P_FB, P_MIX, P_MODE, P_WIDTH, P_HICUT, P_LOCUT, P_MODD, P_MODR,
@@ -228,10 +237,14 @@ P_REV_LOCUT = Param("rev_locut", "Lo cut", "exp", 20, 800, 0.06, f_locut)
 P_REV_MOD = Param("rev_mod", "Mod", "lin", 0, 1, 0.05)
 P_REV_COLOR = Param("rev_color", {0: "Diffuse", 5: "Shimmer", 6: "Bloom"}, "lin", 0, 1, 0.02, by="rev_type")
 P_REV_MIX = Param("rev_mix", "Mix", "lin", 0, 1, 0.02)
+# 1.8.0: shimmer interval, stored in semitones
+SHIFTS = [(12, "Octave up"), (7, "Fifth up"), (5, "Fourth up"), (19, "Oct + fifth"), (24, "2 octaves"), (-12, "Octave down"),
+          (-5, "Fourth down")]
+P_REV_SHIFT = Param("rev_shift", "Interval", "shift")
 REVERB_PARAMS = [P_REV_TYPE, P_REV_DECAY, P_REV_PRE, P_REV_DAMP, P_REV_LOCUT, P_REV_MOD, P_REV_COLOR, P_REV_MIX]
 
 # ---- routing / global (stored in the preset)
-ROUTINGS = ["Serial", "Split"]
+ROUTINGS = ["Serial", "Split", "Split L/R"]     # Split L/R (1.7.0): the left input into the delay, the right into the reverb
 P_ROUTING = Param("routing", "Routing", "enum", opts=ROUTINGS)
 P_BALANCE = Param("balance", "Balance", "lin", 0, 1, 0.02, f_bal)
 P_SPREAD = Param("spread", "Spread", "lin", 0, 1, 0.02)
@@ -239,21 +252,62 @@ P_OWIDTH = Param("owidth", "Width", "lin", 0, 2, 0.05)
 P_FREEZE = Param("freeze", "Freeze", "enum", opts=OFFON)
 GLOBAL_PARAMS = [P_ROUTING, P_BALANCE, P_SPREAD, P_OWIDTH, P_FREEZE, P_TEMPO]
 
+# ---- EQ (1.7.0)
+P_EQ_TYPE = Param("eq_type", "Type", "enum", opts=OFFON)
+P_EQ_LCUT = Param("eq_lcut", "Low cut", "exp", 20, 1000, 0.06, f_locut)
+P_EQ_LOW = Param("eq_low", "Low", "lin", -15, 15, 0.5, f_db)
+P_EQ_LOWF = Param("eq_lowf", "Low freq", "exp", 30, 600, 0.06, f_hz)
+P_EQ_LMID = Param("eq_lmid", "Low mid", "lin", -15, 15, 0.5, f_db)
+P_EQ_LMIDF = Param("eq_lmidf", "Lo-mid freq", "exp", 100, 3000, 0.06, f_hz)
+P_EQ_HMID = Param("eq_hmid", "High mid", "lin", -15, 15, 0.5, f_db)
+P_EQ_HMIDF = Param("eq_hmidf", "Hi-mid freq", "exp", 500, 10000, 0.06, f_hz)
+P_EQ_HIGH = Param("eq_high", "High", "lin", -15, 15, 0.5, f_db)
+P_EQ_HIGHF = Param("eq_highf", "High freq", "exp", 1500, 16000, 0.06, f_hz)
+P_EQ_HCUT = Param("eq_hcut", "High cut", "exp", 1000, 20000, 0.06, f_hicut)
+P_EQ_Q = Param("eq_q", "Mid width", "exp", 0.3, 4.0, 0.08, f_q)
+EQ_PARAMS = [P_EQ_TYPE, P_EQ_LCUT, P_EQ_LOW, P_EQ_LOWF, P_EQ_LMID, P_EQ_LMIDF, P_EQ_HMID, P_EQ_HMIDF, P_EQ_HIGH,
+             P_EQ_HIGHF, P_EQ_HCUT, P_EQ_Q]
+
+# ---- chain order (1.7.0): the six blocks; the order is stored as 6 digits base 6 (0 = the usual order)
+BLOCKS = [("COMP", "cmp_type"), ("EQ", "eq_type"), ("AMP", "amp_type"), ("MOD", "mod_type"), ("DELAY", "dly_type"),
+          ("REVERB", "rev_type")]
+B_SHORT = ["CMP", "EQ", "AMP", "MOD", "DLY", "REV"]
+ORDER_DEFAULT = [0, 2, 1, 3, 4, 5]               # COMP, AMP, EQ, MOD, DELAY, REVERB
+
+
+def order_decode(code):
+    code = int(code)
+    out, c = [], code
+    for _ in range(6):
+        out.append(c % 6)
+        c //= 6
+    return out if code > 0 and sorted(out) == list(range(6)) else list(ORDER_DEFAULT)
+
+
+def order_encode(order):
+    return 0 if list(order) == ORDER_DEFAULT else sum(b * 6 ** k for k, b in enumerate(order))
+
+
+P_ORDER = Param("order", "Order", "order")
+
 # the five sections, in signal order: (name, type key, type names)
 SECTIONS = [("COMP", "cmp_type", CMP_TYPES), ("AMP", "amp_type", AMP_TYPES), ("MOD", "mod_type", MOD_TYPES),
             ("DELAY", "dly_type", DLY_TYPES), ("REVERB", "rev_type", REV_TYPES)]
-CHAIN_PARAMS = [Param(k, n.capitalize(), "enum", opts=o) for n, k, o in SECTIONS]
+CHAIN_PARAMS = [P_ORDER] + [Param(k, n.capitalize(), "enum", opts=o) for n, k, o in SECTIONS]
 
 PRESETS_VERSION = 1
 PRESET_DEFAULTS = dict(on=1, tempo=90.0, routing=0, balance=0.5, spread=0.0, owidth=1.0, freeze=0,
                        cmp_type=0, cmp_thr=-24.0, cmp_ratio=3.0, cmp_atk=0.01, cmp_rel=0.25, cmp_makeup=3.0,
                        cmp_mix=1.0, cmp_swell=0.6,
-                       amp_type=0, amp_gain=0.3, amp_bass=0.5, amp_mid=0.5, amp_treble=0.5, amp_cab=0, amp_level=1.0, amp_model="",
+                       amp_type=0, amp_gain=0.3, amp_bass=0.5, amp_mid=0.5, amp_treble=0.5, amp_cab=0, amp_level=1.0, amp_model="", amp_ir="",
+                       eq_type=0, eq_lcut=20.0, eq_low=0.0, eq_lowf=120.0, eq_lmid=0.0, eq_lmidf=500.0, eq_hmid=0.0,
+                       eq_hmidf=2500.0, eq_high=0.0, eq_highf=6000.0, eq_hcut=20000.0, eq_q=0.8, order=0,
+                       rev_shift=12, dly_modsync=0,
                        mod_type=0, mod_rate=0.5, mod_sync=0, mod_depth=0.5, mod_color=0.5, mod_mix=0.5,
                        dly_type=1, dly_time=0.48, dly_sync=0, dly_fb=0.45, dly_mix=0.3, dly_mode=1, dly_width=1.0,
                        dly_hicut=6000.0, dly_locut=120.0, dly_moddepth=0.2, dly_modrate=0.5, dly_color=0.3,
                        rev_type=3, rev_decay=0.7, rev_pre=0.03, rev_damp=0.45, rev_locut=120.0, rev_mod=0.4,
-                       rev_color=0.8, rev_mix=0.35)
+                       rev_color=0.8, rev_mix=0.35, gl_events=-1, gl_trig=0)
 
 
 def _pr(**kw):
@@ -337,7 +391,7 @@ P_CCMAP = Param("ccmap", "CC map", "action", scope="ui")
 P_CCRESET = Param("ccreset", "Clear map", "action", scope="ui")
 
 # What a MIDI CC can move. "on" switches the effect, "tap" is a tap-tempo footswitch, "freeze" holds the tails.
-CC_TARGETS = {p.key: p for p in COMP_PARAMS + AMP_PARAMS + MOD_PARAMS + DELAY_PARAMS + REVERB_PARAMS + GLOBAL_PARAMS}
+CC_TARGETS = {p.key: p for p in COMP_PARAMS + AMP_PARAMS + EQ_PARAMS + MOD_PARAMS + DELAY_PARAMS + REVERB_PARAMS + GLOBAL_PARAMS}
 CC_TARGETS["on"] = Param("on", "On/bypass", "switch")
 CC_TARGETS["tap"] = Param("tap", "Tap", "tap")
 CC_TARGETS["freeze"] = Param("freeze", "Freeze", "switch")
@@ -378,14 +432,41 @@ ENGINE_KEYS = ["on", "ingain", "outgain", "route", "trails", "freeze", "routing"
                "dly_type", "dly_time", "dly_fb", "dly_mix", "dly_mode", "dly_width", "dly_hicut", "dly_locut",
                "dly_moddepth", "dly_modrate", "dly_color",
                "rev_type", "rev_decay", "rev_pre", "rev_damp", "rev_locut", "rev_mod", "rev_color", "rev_mix",
-               "amp_model"]          # amp_model: the engine gets the serial of the loaded model, not the file name
+               "amp_model",          # amp_model: the engine gets the serial of the loaded model, not the file name
+               "gl_events", "gl_trig",
+               "amp_ir",             # amp_ir: the engine gets the serial of the loaded IR, not the file name
+               "eq_type", "eq_lcut", "eq_low", "eq_lowf", "eq_lmid", "eq_lmidf", "eq_hmid", "eq_hmidf", "eq_high",
+               "eq_highf", "eq_hcut", "eq_q", "order",
+               "rev_shift"]
 STATUS_KEYS = ["in_l", "in_r", "out_l", "out_r", "load", "underruns", "cap_xruns", "rs_under", "fill", "ppm",
                "cap_open", "play_open", "rt", "cap_period", "play_buffer", "cur_time", "blocks", "cap_rate",
                "target", "priming", "cap_ch", "rs_over", "play_period", "rt_cap", "cap_frames", "cap_reads", "cap_raw",
                "cap_buffer", "cap_opens", "wpos", "nan_resets", "gr", "glitch_ev", "glitch_count", "frz", "tank_pk",
                "tank_clip", "dly_tail", "rev_tail", "cap_fmt", "cap_max_l", "cap_max_r",
                "tun_pk", "perf_y", "perf_x", "nx_load"]
-GLITCH_NAMES = ["", "REPEAT", "REVERSE", "OCTAVE", "STOP", "DROP"]
+GLITCH_NAMES = ["", "REPEAT", "REVERSE", "OCTAVE", "STOP", "DROP",
+                "SHUFFLE", "RATCHET UP", "RATCHET DOWN", "PACKET LOSS", "CRUSH", "COMB",
+                "MOSAIC", "GRAIN SCATTER", "BIT FLIP", "FFT FREEZE", "FFT BLUR"]
+GLITCH_SHORT = ["", "RPT", "REV", "OCT", "STP", "DRP", "SHF", "RT+", "RT-", "PKT", "CRU", "CMB", "MOS", "GRN", "BIT", "SFZ", "BLR"]
+GLITCH_TINY = ["", "RP", "RV", "OC", "ST", "DR", "SH", "R+", "R-", "PK", "CR", "CM", "MO", "GR", "BF", "SF", "BL"]   # chain of 13+
+GLITCH_HELP = ["", "REPEATS THE SLICE BEFORE (STUTTER)", "PLAYS IT BACKWARDS", "ONE OCTAVE UP", "SLOWS DOWN TO A STOP",
+               "SILENCE", "AN OLDER SLICE, UP TO 2.7 S BACK", "REPEATS GETTING FASTER", "REPEATS GETTING SLOWER",
+               "BITS GO MISSING, LIKE A BAD STREAM", "LOWER RATE AND BITS, JUMPING", "METALLIC RING ON A NOTE",
+               "TINY LOOPS, SPREAD LEFT AND RIGHT", "SHORT GRAINS, THE PITCH WANDERS", "LOW BITS GO BAD, DIGITAL GRIT",
+               "HOLDS THE SOUND AS A SHIMMERING PAD", "SMEARS THE SOUND INTO A WASH"]
+NUM_GLITCH = len(GLITCH_NAMES) - 1
+GL_ALL = (1 << NUM_GLITCH) - 1
+EV_COLS = 5                                      # the events grid: 5 x 4
+
+
+def glitch_mask(p):
+    """The glitch events switched on (bit n = event n+1). Presets from before 1.5.0 have -1: their old
+    Variety (Color) setting opened the first five events in a fixed order, so they keep sounding the same."""
+    m = int(p.get("gl_events", -1))
+    if m >= 0:
+        return m & GL_ALL
+    c = float(p.get("mod_color", 0.5))
+    return 1 | (2 if c > 0.2 else 0) | (4 if c > 0.45 else 0) | (8 if c > 0.65 else 0) | (16 if c > 0.85 else 0)
 
 
 NOTE_NAMES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"]
@@ -474,6 +555,23 @@ def delay_seconds(p, bpm=None):
     return t
 
 
+# Glitch slices: the engine keeps 2.7 s of sound, so a slice is at most 65472 samples (1364 ms) and at least
+# 25 ms (40 per second). The Slices row stays inside that, so what it shows is what you hear.
+GL_RATE_LO, GL_RATE_HI = SR / 65472.0, 40.0
+
+
+def glitch_slice_ms(p, bpm=None):
+    return 1000.0 / clamp(mod_rate_hz(p, bpm), GL_RATE_LO, GL_RATE_HI)
+
+
+def dly_modrate_hz(p, bpm=None):
+    """Delay modulation rate (1.8): free, or one cycle per note value at the tempo."""
+    s = int(p.get("dly_modsync", 0))
+    if s <= 0 or s >= len(SYNC):
+        return float(p["dly_modrate"])
+    return (bpm or p["tempo"]) / 60.0 / SYNC[s][1]
+
+
 def mod_rate_hz(p, bpm=None):
     """Mod LFO rate (glitch: slices per second): free, or one cycle per note value at the tempo."""
     s = int(p["mod_sync"])
@@ -513,7 +611,158 @@ def _bq(kind, fc, q, db, f):
 CAB_FILTERS = [[], [("hp", 90, .7, 0), ("peak", 2200, 1, 3), ("lp", 5200, .9, 0), ("lp", 7500, .6, 0)],
                [("hp", 80, .7, 0), ("peak", 120, 1.2, 2.5), ("peak", 2500, 1, 2), ("lp", 5500, .8, 0)],
                [("hp", 70, .7, 0), ("peak", 110, 1.3, 4), ("peak", 400, 1, -3), ("lp", 4500, .9, 0)],
-               [("hp", 400, .7, 0), ("peak", 1500, .8, 4), ("lp", 3000, .9, 0), ("lp", 3500, .7, 0)]]
+               [("hp", 400, .7, 0), ("peak", 1500, .8, 4), ("lp", 3000, .9, 0), ("lp", 3500, .7, 0)], []]
+
+
+# ----------------------------------------------------------------------------- cabinet IR (1.6.0)
+IR_MAX = 4096           # samples the engine uses (85 ms): plenty for a speaker cabinet
+
+
+def ir_files():
+    try:
+        return sorted((f for f in os.listdir(IRS_DIR) if f.lower().endswith(".wav") and not f.startswith(".")),
+                      key=str.lower)
+    except OSError:
+        return []
+
+
+def read_wav(path):
+    """(mono float32 samples, rate) from a WAV file: PCM 8/16/24/32 bit or float 32/64, any channels (averaged)."""
+    with open(path, "rb") as f:
+        data = f.read()
+    if data[:4] != b"RIFF" or data[8:12] != b"WAVE":
+        raise ValueError("NOT A WAV FILE")
+    pos, fmt, raw = 12, None, None
+    while pos + 8 <= len(data):
+        cid, size = data[pos:pos + 4], int.from_bytes(data[pos + 4:pos + 8], "little")
+        body = data[pos + 8:pos + 8 + size]
+        if cid == b"fmt ":
+            tag, ch, rate = int.from_bytes(body[0:2], "little"), int.from_bytes(body[2:4], "little"), int.from_bytes(body[4:8], "little")
+            bits = int.from_bytes(body[14:16], "little")
+            if tag == 0xFFFE and len(body) >= 26:
+                tag = int.from_bytes(body[24:26], "little")
+            fmt = (tag, ch, rate, bits)
+        elif cid == b"data":
+            raw = body
+        pos += 8 + size + (size & 1)
+    if not fmt or raw is None:
+        raise ValueError("BROKEN WAV FILE")
+    tag, ch, rate, bits = fmt
+    if ch < 1 or rate < 8000:
+        raise ValueError("BROKEN WAV FILE")
+    if tag == 3 and bits in (32, 64):
+        x = np.frombuffer(raw[:len(raw) // (bits // 8) * (bits // 8)], "<f4" if bits == 32 else "<f8").astype(np.float64)
+    elif tag == 1 and bits == 8:
+        x = (np.frombuffer(raw, np.uint8).astype(np.float64) - 128) / 128
+    elif tag == 1 and bits == 16:
+        x = np.frombuffer(raw[:len(raw) // 2 * 2], "<i2") / 32768.0
+    elif tag == 1 and bits == 24:
+        b = np.frombuffer(raw[:len(raw) // 3 * 3], np.uint8).reshape(-1, 3).astype(np.int32)
+        v = b[:, 0] | (b[:, 1] << 8) | (b[:, 2] << 16)
+        x = np.where(v >= 1 << 23, v - (1 << 24), v) / float(1 << 23)
+    elif tag == 1 and bits == 32:
+        x = np.frombuffer(raw[:len(raw) // 4 * 4], "<i4") / 2147483648.0
+    else:
+        raise ValueError("WAV FORMAT NOT SUPPORTED")
+    x = x[:len(x) // ch * ch].reshape(-1, ch).mean(axis=1)
+    return x, rate
+
+
+def prepare_ir(x, rate):
+    """IR as the engine wants it: at SR, silence at the start cut, IR_MAX long with a short fade out, and levelled so
+    the average gain over 100 Hz - 5 kHz is 0 dB (loud and quiet IR files then play at about the same level).
+    Returns (samples float32, response in dB at 256 points from 40 Hz to 12 kHz for the screen)."""
+    x = np.asarray(x, np.float64)
+    if len(x) < 8 or not np.isfinite(x).all() or np.abs(x).max() < 1e-9:
+        raise ValueError("EMPTY IR")
+    if rate != SR:                                  # resample through the spectrum (fine for a short IR)
+        n = len(x)
+        m = max(8, int(round(n * SR / rate)))
+        X = np.fft.rfft(x)
+        Y = np.zeros(m // 2 + 1, complex)
+        k = min(len(X), len(Y))
+        Y[:k] = X[:k]
+        x = np.fft.irfft(Y, m) * (m / n)
+    pk = np.abs(x).max()
+    first = int(np.argmax(np.abs(x) > pk * 0.001))  # skip silence before the IR starts (less delay)
+    x = x[max(0, first - 8):][:IR_MAX]
+    nf = min(256, len(x) // 4)
+    if nf > 0:
+        x[-nf:] *= np.linspace(1, 0, nf)
+    H = np.abs(np.fft.rfft(x, 16384))
+    fr = np.fft.rfftfreq(16384, 1 / SR)
+    band = (fr >= 100) & (fr <= 5000)
+    w = 1 / np.maximum(fr[band], 1)                 # every octave counts the same
+    g = math.sqrt(float((H[band] ** 2 * w).sum() / w.sum()))
+    if g < 1e-9:
+        raise ValueError("EMPTY IR")
+    x /= g
+    f = 40 * (12000 / 40) ** (np.arange(256) / 255)
+    resp = 20 * np.log10(np.maximum(np.interp(f, fr, H / g), 1e-6))
+    return x.astype(np.float32), resp
+
+
+class CabIR:
+    """Loads the cabinet IR a preset asks for and hands it to the engine with a new serial (1-127)."""
+
+    def __init__(self, engine):
+        self.engine = engine
+        self.serial, self.name, self.state, self.info = 0, "", "none", {}
+        self.resp = None                            # dB at 256 points, 40 Hz .. 12 kHz
+        self.want, self.t_want = "", 0.0
+        self.next_serial = 1
+        self.toast = None
+        os.makedirs(IRS_DIR, exist_ok=True)
+
+    def request(self, name):
+        if name == self.want:
+            return
+        self.want, self.t_want = name, time.time()
+        if not name:
+            self.serial, self.name, self.state, self.resp = 0, "", "none", None
+        else:
+            self.state = "wait"
+
+    def tick(self):
+        if self.state != "wait" or time.time() - self.t_want < 0.25:
+            return
+        name = self.want
+        try:
+            x, rate = read_wav(os.path.join(IRS_DIR, name))
+            h, resp = prepare_ir(x, rate)
+        except FileNotFoundError:
+            self.serial, self.name, self.state, self.resp = 0, name, "missing", None
+            self.toast = (f"IR {short_model(name, 16)}: NOT FOUND", 4)
+            print(f"ir: {name}: not found", flush=True)
+            return
+        except Exception as e:
+            self.serial, self.name, self.state, self.resp = 0, name, "error", None
+            msg = str(e).upper() if str(e).isupper() else "CAN'T READ IT"
+            self.toast = (f"IR {short_model(name, 14)}: {msg}", 4)
+            print(f"ir: {name}: {e}", flush=True)
+            return
+        sn = self.next_serial
+        self.next_serial = sn % 127 + 1
+        h = np.ascontiguousarray(h, np.float32)
+        self.engine.lib.eng_ir_set(self.engine.h, h.ctypes.data, len(h), sn)
+        self.serial, self.name, self.state, self.resp = sn, name, "ok", resp
+        self.info = {"rate": rate, "ms": len(x) / rate * 1000}
+        print(f"ir: {name}: {len(x)} samples at {rate} Hz ({self.info['ms']:.0f} ms), using {len(h)}", flush=True)
+        self.toast = (f"IR {short_model(name, 18)}  {self.info['ms']:.0f} MS", 2.5)
+
+    def engine_serial(self, p):
+        if int(p["amp_type"]) == 0 or int(p["amp_cab"]) != CAB_IR:
+            return 0
+        if self.state == "ok" and self.name == p["amp_ir"]:
+            return self.serial
+        return self.serial if self.state == "wait" else 0
+
+    def label(self, name):
+        if not name:
+            return "None (L/R)"
+        if name != self.want or self.state == "wait":
+            return "Loading..."
+        return {"missing": "NOT FOUND", "error": "CAN'T READ"}.get(self.state, short_model(name))
 
 
 
@@ -545,6 +794,7 @@ def load_lib():
     lib.eng_tuner_read.restype, lib.eng_tuner_read.argtypes = ci, [vp, vp, ci]
     lib.eng_neural_set.restype, lib.eng_neural_set.argtypes = None, [vp, vp, vp, C.c_float, ci]
     lib.eng_neural_state.restype, lib.eng_neural_state.argtypes = None, [vp, vp]
+    lib.eng_ir_set.restype, lib.eng_ir_set.argtypes = None, [vp, vp, ci, ci]
     for fn in ("eng_device", "eng_cap_device", "eng_error", "eng_cap_error"):
         getattr(lib, fn).restype, getattr(lib, fn).argtypes = cs, [vp]
     print(f"dsp: native {name} (version {lib.bafx_version()})", flush=True)
@@ -1437,7 +1687,7 @@ class LCD:
         return out
 
 
-PAGES = ["PLAY", "I/O", "FX", "CMP", "AMP", "MOD", "DLY", "REV", "SET"]
+PAGES = ["PLAY", "I/O", "FX", "CMP", "AMP", "EQ", "MOD", "DLY", "REV", "SET"]
 FX_PAGES = ("FX", "CMP", "AMP", "MOD", "DLY", "REV")
 P_DISPLAY = Param("display", "Colour", "enum", opts=PALETTE_NAMES, scope="ui")
 
@@ -1499,6 +1749,7 @@ class App:
         self.splash("2/3  Starting audio")
         self.engine = Engine(load_lib())
         self.nx = NeuralAmp(self.engine)
+        self.ir = CabIR(self.engine)
         self.cur_card = None
         self.cur_dev = 0
         self.mixer_done = set()
@@ -1532,6 +1783,7 @@ class App:
         self.play_cc = {}                       # direction -> (0..1, direct): from MIDI footswitch / pedal
         self.play_pedal = set()                 # directions moved by an expression pedal (not a footswitch)
         self.play_axis = {"x": 0.0, "y": 0.0}   # MIDI joystick, -1..1, follows the hand directly
+        self.stick = {"x": 0.0, "y": 0.0}       # 1.8: the console's analog stick (RG40XXV) on the PLAY page, -1..1
         self.play_src = {}                      # direction -> "pedal" (follows a pedal) or "ramp"
         self.play_sent = None
         self.learn_pick = False                 # PLAY page: B pressed, waiting for the arrow / X to learn
@@ -1727,8 +1979,11 @@ class App:
                     prm = v.get("params", {})
                     self.user[i] = {"name": clean_name(v.get("name", "")) or f"USER {i}",
                                     "params": dict(PRESET_DEFAULTS, **{k2: v2 for k2, v2 in prm.items() if k2 in PRESET_DEFAULTS})}
-                    am = self.user[i]["params"]["amp_model"]
-                    self.user[i]["params"]["amp_model"] = os.path.basename(am) if isinstance(am, str) else ""
+                    for fk in ("amp_model", "amp_ir"):
+                        am = self.user[i]["params"][fk]
+                        self.user[i]["params"][fk] = os.path.basename(am) if isinstance(am, str) else ""
+                    if int(self.user[i]["params"]["amp_cab"]) > CAB_IR:
+                        self.user[i]["params"]["amp_cab"] = 0
                     if int(self.user[i]["params"]["amp_type"]) > AMP_NEURAL:
                         self.user[i]["params"]["amp_type"] = 0
             print(f"presets: {len(self.user)} user presets", flush=True)
@@ -1854,6 +2109,12 @@ class App:
         j = order.index(self.ui["preset"])
         self.set_preset(order[(j + d) % len(order)])
 
+    def open_preset_list(self):
+        """1.7: the presets as a list, to jump straight to one (0-15 factory, then the saved ones)."""
+        lst = sorted(set(range(NUM_FACTORY)) | set(self.user))
+        cur = self.ui["preset"]
+        self.dialog = dict(kind="plist", items=lst, idx=lst.index(cur) if cur in lst else 0)
+
     # ---------- save / clear
     def start_save(self, then=None):
         cur = self.ui["preset"]
@@ -1926,6 +2187,15 @@ class App:
     def menu(self, title, items):
         self.dialog = dict(kind="menu", title=title, items=items, idx=0)
 
+    def open_events(self):
+        """The glitch events as a grid of blocks: D-pad moves, A switches one on / off, Y all on / off, B done."""
+        self.dialog = dict(kind="events", idx=0)
+
+    def open_order(self):
+        """Chain order: left / right moves the cursor, A picks a block up (then left / right carries it) and puts it
+        down, Y goes back to the usual order, B done."""
+        self.dialog = dict(kind="order", idx=0, held=False)
+
     def _close_dialog_and(self, fn, *args):
         self.dialog = None
         if fn:
@@ -1974,6 +2244,59 @@ class App:
                 self._close_dialog_and(d["items"][d["idx"]][1])
             elif btn == "b":
                 self.dialog = None
+        elif d["kind"] == "events":
+            cols = EV_COLS
+            i = d["idx"]
+            if btn == "left":
+                i = (i - 1) % NUM_GLITCH
+            elif btn == "right":
+                i = (i + 1) % NUM_GLITCH
+            elif btn == "up":
+                i = (i - cols) % NUM_GLITCH if i - cols >= 0 else i
+            elif btn == "down":
+                i = i + cols if i + cols < NUM_GLITCH else i
+            elif btn in ("a", "y"):
+                m = glitch_mask(self.p)
+                m = (m ^ (1 << i)) if btn == "a" else (0 if m == GL_ALL else GL_ALL)
+                self.p["gl_events"] = m
+                self.mark_edited("gl_events")
+            elif btn in ("b", "start"):
+                self.dialog = None
+                return
+            d["idx"] = i
+        elif d["kind"] == "order":
+            o = order_decode(self.p["order"])
+            i = d["idx"]
+            if btn in ("left", "right"):
+                j = clamp(i + (1 if btn == "right" else -1), 0, 5)
+                if d["held"] and j != i:
+                    o[i], o[j] = o[j], o[i]
+                    self.p["order"] = order_encode(o)
+                    self.mark_edited("order")
+                d["idx"] = j
+            elif btn == "a":
+                d["held"] = not d["held"]
+            elif btn == "y":
+                self.p["order"] = 0
+                d["held"] = False
+                self.mark_edited("order")
+            elif btn in ("b", "start"):
+                self.dialog = None
+        elif d["kind"] == "plist":
+            n = len(d["items"])
+            k = d["idx"]
+            if btn in ("up", "down"):
+                k = (k + (1 if btn == "down" else -1)) % n
+            elif btn in ("left", "right", "l2", "r2"):
+                k = clamp(k + (10 if btn in ("right", "r2") else -10), 0, n - 1)
+            elif btn == "a":
+                self.dialog = None
+                self.set_preset(d["items"][k])
+                return
+            elif btn in ("b", "start"):
+                self.dialog = None
+                return
+            d["idx"] = k
         elif d["kind"] == "slots":
             n = NUM_PRESETS - NUM_FACTORY
             k = d["idx"] - NUM_FACTORY
@@ -2055,6 +2378,94 @@ class App:
                      else ["TYPE THE NAME   BACKSPACE DELETE", "ENTER OK   ESC " + d["cancel_label"]])
             for i, h in enumerate(hints):
                 L.ctext(128, 147 + i * 12, h)
+            return
+        if d["kind"] == "events":
+            L.erase(0, 15, LCD_W, LCD_H - 15)
+            m = glitch_mask(self.p)
+            L.text(2, 19, "GLITCH EVENTS")
+            L.rtext(254, 19, f"{bin(m).count('1')} ON")
+            L.hline(0, 29, LCD_W, dotted=True)
+            cols, bw, bh = EV_COLS, 48, 20
+            ev_now = int(self.engine.s.get("glitch_ev", 0))
+            for i in range(NUM_GLITCH):
+                bx, by = 4 + (i % cols) * (bw + 2), 34 + (i // cols) * (bh + 2)
+                on = bool(m & (1 << i))
+                if on:
+                    L.bar(bx, by, bw, bh)
+                else:
+                    L.frame(bx, by, bw, bh)
+                    if i == d["idx"]:
+                        L.frame(bx + 2, by + 2, bw - 4, bh - 4)
+                if i == d["idx"] and on:
+                    L.erase(bx + 2, by + 2, bw - 4, 1); L.erase(bx + 2, by + bh - 3, bw - 4, 1)
+                    L.erase(bx + 2, by + 2, 1, bh - 4); L.erase(bx + bw - 3, by + 2, 1, bh - 4)
+                name = GLITCH_NAMES[i + 1]
+                words = name.split(" ")
+                lines = [name] if L.width(name) <= bw - 6 else words
+                for k, ln in enumerate(lines):
+                    L.ctext(bx + bw // 2, by + bh // 2 - 3 - (len(lines) - 1) * 4 + k * 8, ln, inv=on)
+                if ev_now == i + 1:                     # the one playing now: a small dot
+                    if on:
+                        L.erase(bx + bw - 7, by + 3, 4, 4)
+                    else:
+                        L.fill(bx + bw - 7, by + 3, 4, 4)
+            L.hline(0, 123, LCD_W, dotted=True)
+            L.ctext(128, 128, L.fit(GLITCH_NAMES[d["idx"] + 1] + ": " + GLITCH_HELP[d["idx"] + 1], 252))
+            L.ctext(128, 141, "A ON/OFF   Y ALL/NONE   B DONE")
+            L.ctext(128, 154, "IT PICKS AT RANDOM AMONG THE ONES ON")
+            if not m:
+                L.ctext(128, 168, "ALL OFF: THE GLITCH STAYS LIVE")
+            return
+        if d["kind"] == "order":
+            L.erase(0, 15, LCD_W, LCD_H - 15)
+            o = order_decode(self.p["order"])
+            L.text(2, 19, "CHAIN ORDER")
+            L.rtext(254, 19, "USUAL" if o == ORDER_DEFAULT else "YOUR ORDER")
+            L.hline(0, 29, LCD_W, dotted=True)
+            bw, gap, by, bh = 36, 6, 52, 30
+            x0 = (LCD_W - (6 * bw + 5 * gap)) // 2
+            for k, b in enumerate(o):
+                bx = x0 + k * (bw + gap)
+                on = bool(int(self.p[BLOCKS[b][1]]))
+                yy = by - (6 if k == d["idx"] and d["held"] else 0)
+                if on:
+                    L.bar(bx, yy, bw, bh)
+                else:
+                    L.frame(bx, yy, bw, bh)
+                L.ctext(bx + bw // 2, yy + 7, B_SHORT[b], inv=on)
+                L.ctext(bx + bw // 2, yy + 18, "ON" if on else "OFF", inv=on)
+                if k < 5:
+                    L.text(bx + bw + 1, by + bh // 2 - 3, ">")
+                if k == d["idx"]:                       # cursor: a bar under the block (a thick one while carried)
+                    L.fill(bx + 4, by + bh + 4, bw - 8, 4 if d["held"] else 2)
+            split = int(self.p["routing"])
+            L.ctext(128, 104, ("SPLIT: DELAY AND REVERB PLAY SIDE BY SIDE, WHERE THE FIRST OF THEM IS" if split
+                               else "THE SOUND GOES FROM LEFT TO RIGHT"))
+            L.hline(0, 123, LCD_W, dotted=True)
+            L.ctext(128, 128, "A PICK UP / PUT DOWN   LEFT RIGHT MOVE")
+            L.ctext(128, 141, "Y USUAL ORDER   B DONE")
+            L.ctext(128, 154, "USUAL: COMP AMP EQ MOD DELAY REVERB")
+            return
+        if d["kind"] == "plist":
+            L.erase(0, 15, LCD_W, LCD_H - 15)
+            L.text(2, 19, "GO TO PRESET")
+            L.rtext(254, 19, f"{len(d['items'])} PRESETS")
+            L.hline(0, 29, LCD_W, dotted=True)
+            rows, items = 10, d["items"]
+            first = clamp(d["idx"] - rows // 2, 0, max(0, len(items) - rows))
+            for r in range(min(rows, len(items))):
+                k = first + r
+                i = items[k]
+                y = 34 + r * 12
+                label = f"{i:>3} {self.preset_name(i)}" + ("  (NOW)" if i == self.ui["preset"] else "")
+                if k == d["idx"]:
+                    L.bar(2, y - 2, 252, 11)
+                    L.text(6, y, L.fit(label, 244), inv=True)
+                else:
+                    L.text(6, y, L.fit(label, 244))
+            L.hline(0, 157, LCD_W, dotted=True)
+            L.ctext(128, 162, L.fit("UP/DOWN  LEFT/RIGHT 10  A GO  B BACK", 252))
+            L.ctext(128, 174, "0-15 FACTORY, THEN YOUR SAVED ONES")
             return
         if d["kind"] == "slots":
             L.erase(0, 15, LCD_W, LCD_H - 15)
@@ -2213,9 +2624,12 @@ class App:
         b = self.bpm()
         v["dly_time"] = delay_seconds(p, b)
         v["mod_rate"] = mod_rate_hz(p, b)
+        v["dly_modrate"] = dly_modrate_hz(p, b)
         v["trails"], v["route"], v["ingain"] = u["trails"], u["route"], u["ingain"]
         v["outgain"] = u["outgain"] * u["volume"] ** 2
         v["amp_model"] = self.nx.engine_serial(p) if hasattr(self, "nx") else 0
+        v["amp_ir"] = self.ir.engine_serial(p) if hasattr(self, "ir") else 0
+        v["gl_events"] = glitch_mask(p)
         return v
 
     def push(self):
@@ -2300,17 +2714,22 @@ class App:
                 left = [P_CMP_TYPE, P_CMP_THR, P_CMP_RATIO, P_CMP_ATK]
             return [[("COMP", left)], [("OUTPUT", [P_CMP_REL, P_CMP_MAKEUP, P_CMP_MIX])]]
         if name == "AMP":
-            if int(p["amp_type"]) == AMP_NEURAL:
-                return [[("AMP", [P_AMP_TYPE, P_AMP_MODEL, P_AMP_GAIN, P_AMP_CAB, P_AMP_LEVEL])],
-                        [("TONE", [P_AMP_BASS, P_AMP_MID, P_AMP_TREBLE])]]
-            return [[("AMP", [P_AMP_TYPE, P_AMP_GAIN, P_AMP_CAB, P_AMP_LEVEL])],
-                    [("TONE", [P_AMP_BASS, P_AMP_MID, P_AMP_TREBLE])]]
+            cab = [P_AMP_CAB, P_AMP_IR] if int(p["amp_cab"]) == CAB_IR else [P_AMP_CAB]
+            mdl = [P_AMP_MODEL] if int(p["amp_type"]) == AMP_NEURAL else []
+            return [[("AMP", [P_AMP_TYPE] + mdl + [P_AMP_GAIN] + cab)],
+                    [("TONE", [P_AMP_BASS, P_AMP_MID, P_AMP_TREBLE, P_AMP_LEVEL])]]
         if name == "MOD":
             r = P_TEMPO if int(p["mod_sync"]) else P_MOD_RATE
+            if int(p["mod_type"]) == 8:
+                return [[("MOD", [P_MOD_TYPE, r, P_MOD_SYNC, P_MOD_DEPTH])],
+                        [("AMOUNT", [P_MOD_COLOR, P_MOD_MIX]), ("GLITCH", [P_GL_EVENTS, P_GL_TRIG])]]
             return [[("MOD", [P_MOD_TYPE, r, P_MOD_SYNC, P_MOD_DEPTH])], [("AMOUNT", [P_MOD_COLOR, P_MOD_MIX])]]
         if name == "REV":
-            return [[("REVERB", [P_REV_TYPE, P_REV_DECAY, P_REV_PRE, P_REV_MIX])],
-                    [("TONE", [P_REV_DAMP, P_REV_LOCUT, P_REV_MOD, P_REV_COLOR])]]
+            tone = [P_REV_DAMP, P_REV_LOCUT, P_REV_MOD, P_REV_COLOR] + ([P_REV_SHIFT] if int(p["rev_type"]) == 5 else [])
+            return [[("REVERB", [P_REV_TYPE, P_REV_DECAY, P_REV_PRE, P_REV_MIX])], [("TONE", tone)]]
+        if name == "EQ":
+            return [[("EQ", [P_EQ_TYPE, P_EQ_LCUT, P_EQ_LOW, P_EQ_LOWF, P_EQ_LMID, P_EQ_LMIDF])],
+                    [("HIGH", [P_EQ_HMID, P_EQ_HMIDF, P_EQ_HIGH, P_EQ_HIGHF, P_EQ_HCUT, P_EQ_Q])]]
         if name == "PLAY":
             return [[], []]
         if name == "I/O":
@@ -2336,10 +2755,26 @@ class App:
             return f"Input {self.in_number(self.cur_card, self.cur_dev)}" + (f"/{n}" if n > 1 else "")
         if p.kind == "preset":
             return f"{self.ui['preset']}{'*' if self.edited else ''} {self.preset_name()}"
+        if p.kind == "events":
+            m = glitch_mask(self.p)
+            return f"{bin(m).count('1')} of {NUM_GLITCH}"
         if p.kind == "model":
             if not self.p["amp_model"] and not model_files():
                 return "None: add files"
             return self.nx.label(self.p["amp_model"])
+        if p.kind == "shift":
+            v = int(self.p["rev_shift"])
+            return dict(SHIFTS).get(v, f"{v:+d} st")
+        if p.kind == "modrate":
+            s = int(self.p.get("dly_modsync", 0))
+            return f"{SYNC[s][0]} sync" if s > 0 else f_rate(self.p["dly_modrate"])
+        if p.kind == "order":
+            o = order_decode(self.p["order"])
+            return "Usual" if o == ORDER_DEFAULT else "".join(B_SHORT[b][0] for b in o)
+        if p.kind == "ir":
+            if not self.p["amp_ir"] and not ir_files():
+                return "None: add files"
+            return self.ir.label(self.p["amp_ir"])
         if p.kind == "action":
             if p.key == "ccmap":
                 return f"{len(self.ui['ccmap'])} CC"
@@ -2358,7 +2793,7 @@ class App:
         if p.key == "dly_mode" and int(pr["dly_type"]) == 4:
             return "L / R"
         if p.key == "mod_rate" and int(pr["mod_type"]) == 8:
-            return f"{1000 / max(mod_rate_hz(pr), 0.5):.0f} ms"
+            return f"{glitch_slice_ms(pr):.0f} ms"
         if p.key == "cmp_ratio" and int(pr["cmp_type"]) == 3:
             return "Limit"
         if p.key == "amp_gain" and int(pr["amp_type"]) == AMP_NEURAL:
@@ -2402,14 +2837,54 @@ class App:
                 self.p["amp_model"] = files[j]
                 self.mark_edited(p.key)
             return
+        if p.kind == "ir":
+            files = ir_files()
+            if not files:
+                self.show_toast("NO IR FILES: COPY .WAV FILES TO BRICKAMBIENTFX/IRS", 4)
+                return
+            cur = self.p["amp_ir"]
+            i = files.index(cur) if cur in files else (-1 if direction > 0 else len(files))
+            j = clamp(i + direction, 0, len(files) - 1)
+            if files[j] != cur:
+                self.p["amp_ir"] = files[j]
+                self.mark_edited(p.key)
+            return
         if p.kind == "action":
             return
+        if p.kind == "events":
+            self.open_events()
+            return
+        if p.kind == "order":
+            self.open_order()
+            return
+        if p.kind == "shift":
+            vals = [v for v, _ in SHIFTS]
+            cur = int(self.p["rev_shift"])
+            i = vals.index(cur) if cur in vals else 0
+            self.p["rev_shift"] = vals[clamp(i + direction, 0, len(vals) - 1)]
+            self.mark_edited(p.key)
+            return
+        if p.kind == "modrate":
+            s = int(self.p.get("dly_modsync", 0))
+            if s > 0:                                   # synced: steps through the note values (longer = slower)
+                self.p["dly_modsync"] = clamp(s - direction, 1, len(SYNC) - 1)
+            else:
+                self.p["dly_modrate"] = clamp(self.p["dly_modrate"] * (1 + p.step) ** (direction * (0.15 if fine else 1)), p.lo, p.hi)
+            self.mark_edited(p.key)
+            return
+        if p.key == "mod_color" and int(self.p["mod_type"]) == 8 and int(self.p.get("gl_events", -1)) < 0:
+            self.p["gl_events"] = glitch_mask(self.p)    # Intensity no longer opens events: keep the old set
         d = self.target(p)
         v = d[p.key]
         if p.kind == "enum":
             v = clamp(int(v) + direction, 0, len(p.opts) - 1)
         elif p.kind == "exp":
-            v = clamp(v * (1 + p.step) ** (direction * (0.15 if fine else 1)), p.lo, p.hi)
+            lo, hi = p.lo, p.hi
+            if p.key == "mod_rate" and int(self.p["mod_type"]) == 8:
+                lo, hi = GL_RATE_LO, GL_RATE_HI     # glitch slices: 25 ms .. 1364 ms (the whole range moves)
+                v = clamp(v, lo, hi)
+                direction = -direction              # the row shows ms: right = longer slice (lower rate)
+            v = clamp(v * (1 + p.step) ** (direction * (0.15 if fine else 1)), lo, hi)
         else:
             step = p.step * (0.1 if fine and p.step < 1 else 1)
             v = round(clamp(v + direction * step, p.lo, p.hi), 6)
@@ -2472,6 +2947,19 @@ class App:
             if int(p["amp_type"]) == AMP_NEURAL:
                 self.show_toast(*self.nx.toast)
             self.nx.toast = None
+            self.dirty = True
+        # cabinet IR (1.6.0)
+        if int(p["amp_cab"]) == CAB_IR and int(p["amp_type"]):
+            if not p["amp_ir"]:
+                files = ir_files()
+                if files:
+                    p["amp_ir"] = files[0]
+            self.ir.request(p["amp_ir"])
+        self.ir.tick()
+        if self.ir.toast:
+            if int(p["amp_cab"]) == CAB_IR:
+                self.show_toast(*self.ir.toast)
+            self.ir.toast = None
             self.dirty = True
 
     def show_toast(self, msg, secs=2.0):
@@ -2570,7 +3058,7 @@ class App:
                 continue
             elif p.kind == "enum":
                 self.p[p.key] = min(len(p.opts) - 1, int(x * len(p.opts)))
-            elif p.kind == "exp":
+            elif p.kind in ("exp", "modrate"):
                 self.p[p.key] = p.lo * (p.hi / p.lo) ** x
             else:
                 v = p.lo + (p.hi - p.lo) * x
@@ -2678,8 +3166,25 @@ class App:
         elif btn == "r1" and not repeat:
             self.page = (self.page + 1) % len(PAGES)
         elif btn == "a":
-            if p.kind == "model":
+            if p.kind == "events":
+                self.open_events()
+            elif p.kind == "order":
+                self.open_order()
+            elif p.kind == "preset":
+                self.open_preset_list()
+            elif p.kind == "modrate":                   # A: sync the delay modulation to the tempo, or free again
+                s = int(self.p.get("dly_modsync", 0))
+                self.p["dly_modsync"] = 0 if s > 0 else 5     # 1/4
+                self.mark_edited("dly_modsync")
+                self.show_toast("MOD RATE: " + ("FREE" if s > 0 else "SYNCED TO THE TEMPO"), 1.5)
+            elif p.kind == "model":
                 self.show_model_info()
+            elif p.kind == "ir":
+                ir, n = self.ir, len(ir_files())
+                if ir.state == "ok" and ir.name == self.p["amp_ir"]:
+                    self.show_toast(f"IR {ir.info['ms']:.0f} MS AT {ir.info['rate'] / 1000:g} KHZ  ({n} FILES)", 3)
+                else:
+                    self.show_toast(f"{n} IR FILES IN BRICKAMBIENTFX/IRS", 3)
             elif p.kind == "action":
                 self.do_action(p.key)
             elif p.kind == "enum" and (p.scope == "fx" or p.key in ("trails", "clock")):
@@ -2758,6 +3263,12 @@ class App:
                     elif not on and btn in self.held:
                         self.release_btn(btn)
             elif t == pygame.JOYAXISMOTION and not self.controllers and ev.axis in (0, 1):
+                v = float(ev.value)
+                v = 0.0 if abs(v) < 0.15 else (v - math.copysign(0.15, v)) / 0.85
+                self.stick["x" if ev.axis == 0 else "y"] = clamp(v if ev.axis == 0 else -v, -1.0, 1.0)
+                if (PAGES[self.page] == "PLAY" and self.dialog is None and self.play_mode == "scope"
+                        and not self.learn_pick and self.learn is None):
+                    continue                                     # on PLAY the stick is an XY pad, not arrows
                 neg, pos = ("left", "right") if ev.axis == 0 else ("up", "down")
                 for btn, on in ((neg, ev.value < -0.6), (pos, ev.value > 0.6)):
                     if on and btn not in self.held:
@@ -2812,12 +3323,12 @@ class App:
         x = 1
         for i, name in enumerate(PAGES):
             name = "\u25b6" if name == "PLAY" else name        # the PLAY tab is a play sign
-            w = L.width(name) + 4
+            w = L.width(name) + 2                                # 1.7: one more tab (EQ), so a little narrower
             if i == self.page:
                 L.bar(x, 1, w, 11)
-                L.text(x + 2, 3, name, inv=True)
+                L.text(x + 1, 3, name, inv=True)
             else:
-                L.text(x + 2, 3, name)
+                L.text(x + 1, 3, name)
             x += w + 2
         xr = 254
         on = bool(self.p["on"])
@@ -2957,7 +3468,7 @@ class App:
         L = self.lcd
         p = self.p
         bypass = not p["on"]
-        par = int(p["routing"]) == 1
+        par = int(p["routing"]) in (1, 2)
         by, bh = y + 4, 36
         L.hline(x, by + bh // 2, w, dotted=True)
 
@@ -2978,34 +3489,43 @@ class App:
                 L.ctext(bx + bw // 2, byy + 7, name, inv=on)
                 L.ctext(bx + bw // 2, byy + 20, L.fit(label, bw - 4), inv=on)
 
-        if not par:
-            bw, gap = 44, 8
-            for i, (name, key, opts) in enumerate(SECTIONS):
-                bx = x + i * (bw + gap)
-                box(bx, by, bw, bh, name, key, opts)
-                if i < 4:
-                    L.text(bx + bw + 2, by + bh // 2 - 3, ">")
-        else:
-            bw, gap = 42, 8
-            for i, (name, key, opts) in enumerate(SECTIONS[:3]):
-                bx = x + i * (bw + gap)
-                box(bx, by, bw, bh, name, key, opts)
-                if i < 2:
-                    L.text(bx + bw + 2, by + bh // 2 - 3, ">")
-            fx = x + 3 * (bw + gap) - gap + 1               # the split: a fork into two paths
-            L.erase(fx, by, x + w - fx, bh)
-            L.hline(fx, by + bh // 2, 4)
-            L.vline(fx + 4, by + 8, bh - 16)
-            L.hline(fx + 4, by + 8, 4)
-            L.hline(fx + 4, by + bh - 9, 4)
-            px = fx + 9
-            pw = x + w - px
-            box(px, by, pw, 17, "DLY", "dly_type", DLY_TYPES, one_line=True)
-            box(px, by + 19, pw, 17, "REV", "rev_type", REV_TYPES, one_line=True)
+        order = order_decode(p["order"])
+        names = {0: ("COMP", "cmp_type", CMP_TYPES), 1: ("EQ", "eq_type", OFFON), 2: ("AMP", "amp_type", AMP_TYPES),
+                 3: ("MOD", "mod_type", MOD_TYPES), 4: ("DELAY", "dly_type", DLY_TYPES), 5: ("REVERB", "rev_type", REV_TYPES)}
+        items = []
+        for b in order:                                   # in Split, delay and reverb are one fork where the first is
+            if par and b in (4, 5):
+                if "fork" not in items:
+                    items.append("fork")
+            else:
+                items.append(b)
+        gap = 6
+        fork_w = 58
+        nb = len(items) - (1 if "fork" in items else 0)
+        bw = (w - (len(items) - 1) * gap - (fork_w if "fork" in items else 0)) // max(1, nb)
+        bx = x
+        for i, it in enumerate(items):
+            if it == "fork":
+                L.erase(bx, by, fork_w, bh)
+                L.hline(bx, by + bh // 2, 4)
+                L.vline(bx + 4, by + 8, bh - 16)
+                L.hline(bx + 4, by + 8, 4)
+                L.hline(bx + 4, by + bh - 9, 4)
+                px, pw = bx + 9, fork_w - 9
+                box(px, by, pw, 17, "DLY", "dly_type", DLY_TYPES, one_line=True)
+                box(px, by + 19, pw, 17, "REV", "rev_type", REV_TYPES, one_line=True)
+                bx += fork_w
+            else:
+                nm, key, opts = names[it]
+                box(bx, by, bw, bh, nm if L.width(nm) <= bw - 6 else B_SHORT[it], key, opts)
+                bx += bw
+            if i < len(items) - 1:
+                L.text(bx + 1, by + bh // 2 - 3, ">")
+            bx += gap
         if bypass:
             msg = "BYPASS - DRY SIGNAL"
         elif par:
-            msg = f"SPLIT  {f_bal(p['balance']).upper()}  SPREAD {p['spread'] * 100:.0f}%"
+            msg = f"{'SPLIT L/R' if int(p['routing']) == 2 else 'SPLIT'}  {f_bal(p['balance']).upper()}  SPREAD {p['spread'] * 100:.0f}%"
         else:
             msg = f"P{self.ui['preset']} {self.preset_name()}"
         L.ctext(x + w // 2, y + h - 18, msg)
@@ -3040,20 +3560,32 @@ class App:
         L.text(x + 4, y + 3, MOD_TYPES[t].upper(), scale=2)
         sync = SYNC[int(p["mod_sync"])][0]
         if t == 8:
-            L.rtext(x + w - 4, y + 3, f"SLICE {1000 / max(rate, 0.5):.0f} MS" + (f" {sync}" if int(p["mod_sync"]) else ""))
-            L.rtext(x + w - 4, y + 12, f"CHANCE {depth * 100:.0f}%  VARIETY {p['mod_color'] * 100:.0f}%")
+            L.rtext(x + w - 4, y + 3, f"SLICE {glitch_slice_ms(p):.0f} MS" + (f" {sync}" if int(p["mod_sync"]) else ""))
+            trig = ["", " ATTACK", " CLOCK+ATTACK"][int(p.get("gl_trig", 0))]
+            L.rtext(x + w - 4, y + 12, f"CHANCE {depth * 100:.0f}%  INT {p['mod_color'] * 100:.0f}%{trig}")
             ev = int(self.engine.s.get("glitch_ev", 0))
             L.ctext(x + w // 2, y + 25, GLITCH_NAMES[ev] if ev else "- LIVE -", scale=2)
-            cw = (w - 8) // 14
-            for k, e in enumerate(self.glitch_hist):
-                bx = x + 4 + k * cw
-                L.erase(bx, y + 44, cw - 2, 14)
-                if k == len(self.glitch_hist) - 1 and ev:
-                    L.bar(bx, y + 44, cw - 2, 14)
-                    L.ctext(bx + cw // 2 - 1, y + 48, GLITCH_NAMES[e][:2], inv=True)
+            # the chain: the events switched on; the one playing now is lit
+            m = glitch_mask(p)
+            chain = [e for e in range(1, NUM_GLITCH + 1) if m & (1 << (e - 1))]
+            if not chain:
+                L.ctext(x + w // 2, y + 48, "NO EVENTS ON: PRESS A ON EVENTS")
+            cw = min((w - 8) // max(len(chain), 6), 40) if chain else 0
+            boxed = cw >= 26                                 # many events: names only, the one playing lit
+            x0 = x + (w - cw * len(chain)) // 2 + 1
+            names = GLITCH_TINY if L.width("RPT") > cw - 3 else GLITCH_SHORT   # too many for 3 letters
+            for k, e in enumerate(chain):
+                bx = x0 + k * cw
+                L.erase(bx, y + 44, cw - 1, 14)
+                if e == ev:
+                    L.bar(bx, y + 44, cw - 1, 14)
+                    L.ctext(bx + cw // 2, y + 48, names[e], inv=True)
                 else:
-                    L.frame(bx, y + 44, cw - 2, 14)
-                    L.ctext(bx + cw // 2 - 1, y + 48, GLITCH_NAMES[e][:2])
+                    if boxed:
+                        L.frame(bx, y + 44, cw - 2, 14)
+                    else:
+                        L.hline(bx + 1, y + 57, cw - 3, dotted=True)
+                    L.ctext(bx + cw // 2, y + 48, names[e])
             return
         L.rtext(x + w - 4, y + 3, f_rate(rate).upper() + (f" {sync}" if int(p["mod_sync"]) else ""))
         L.rtext(x + w - 4, y + 12, f"DEPTH {depth * 100:.0f}%  {P_MOD_COLOR.lab(p).upper()} {p['mod_color'] * 100:.0f}%")
@@ -3288,7 +3820,11 @@ class App:
         self.last_loop = now
         on_play = PAGES[self.page] == "PLAY" and self.dialog is None
         playing = on_play and self.play_mode == "scope" and not self.learn_pick and self.learn is None
-        ax = self.play_axis
+        ax = dict(self.play_axis)
+        if playing:                                     # the analog stick: whichever is pushed further wins
+            for k in ("x", "y"):
+                if abs(self.stick[k]) > abs(ax[k]):
+                    ax[k] = self.stick[k]
         from_axis = {"right": max(0.0, ax["x"]), "left": max(0.0, -ax["x"]),
                      "up": max(0.0, ax["y"]), "down": max(0.0, -ax["y"])}
         wants, mask = [], 0
@@ -3491,7 +4027,7 @@ class App:
     def draw(self):
         self.lcd.clear()
         self.draw_header()
-        {"PLAY": self.draw_play, "FX": self.draw_chain, "CMP": self.draw_cmp, "AMP": self.draw_amp, "MOD": self.draw_mod, "DLY": self.draw_dly,
+        {"PLAY": self.draw_play, "FX": self.draw_chain, "CMP": self.draw_cmp, "AMP": self.draw_amp, "EQ": self.draw_eq, "MOD": self.draw_mod, "DLY": self.draw_dly,
          "REV": self.draw_rev, "I/O": self.draw_io, "SET": self.draw_set}[PAGES[self.page]]()
         if self.dialog is not None:
             self.draw_dialog()
@@ -3607,6 +4143,8 @@ class App:
                 + _bq("hs", 3200, .7, (p["amp_treble"] - .5) * 24, f))
         for kind, fc, q, db in CAB_FILTERS[int(p["amp_cab"])]:
             resp = resp + _bq(kind, fc, q, db, f)
+        if int(p["amp_cab"]) == CAB_IR and self.ir.resp is not None and self.ir.name == p["amp_ir"]:
+            resp = resp + np.interp(np.arange(n) / max(1, n - 1), np.arange(256) / 255, self.ir.resp)
         zero = top + int((bot - top) * 12 / 36)
         L.hline(ex0, zero, n, dotted=True)
         for fm in (100, 1000, 10000):
@@ -3651,6 +4189,38 @@ class App:
 
     def draw_amp(self):
         self.fx_page(self.draw_amp_graph)
+
+    def draw_eq(self):
+        self.fx_page(self.draw_eq_graph)
+
+    def draw_eq_graph(self, x, y, w, h):
+        """EQ: its curve from 30 Hz to 16 kHz, -15 .. +15 dB."""
+        L = self.lcd
+        p = self.p
+        if not int(p["eq_type"]):
+            self.off_box(x, y, w, h, "EQ")
+            return
+        L.frame(x, y, w, h)
+        ex0, ex1, top, bot = x + 6, x + w - 6, y + 14, y + h - 4
+        n = ex1 - ex0
+        f = 30 * (16000 / 30) ** (np.arange(n) / (n - 1))
+        q = p["eq_q"]
+        resp = (_bq("ls", p["eq_lowf"], .7, p["eq_low"], f) + _bq("peak", p["eq_lmidf"], q, p["eq_lmid"], f)
+                + _bq("peak", p["eq_hmidf"], q, p["eq_hmid"], f) + _bq("hs", p["eq_highf"], .7, p["eq_high"], f))
+        if p["eq_lcut"] > 20.5:
+            resp = resp + _bq("hp", p["eq_lcut"], .707, 0, f)
+        if p["eq_hcut"] < 19999:
+            resp = resp + _bq("lp", p["eq_hcut"], .707, 0, f)
+        mid = (top + bot) // 2
+        L.hline(ex0, mid, n, dotted=True)
+        for fm in (100, 1000, 10000):
+            L.vline(ex0 + int(math.log(fm / 30) / math.log(16000 / 30) * (n - 1)), bot - 2, 3)
+        self.curve(ex0, mid - np.clip(resp, -15, 15) / 30 * (bot - top))
+        o = order_decode(p["order"])
+        k = o.index(1)
+        where = ("FIRST" if k == 0 else "AFTER " + BLOCKS[o[k - 1]][0])
+        L.text(x + 4, y + 3, "EQ")
+        L.rtext(x + w - 4, y + 3, where)
 
     # ---------- main loop
     def run(self):

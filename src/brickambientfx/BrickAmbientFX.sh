@@ -19,8 +19,9 @@ SYNCER=$!
   python3 --version
   echo "aplay: $(command -v aplay)  arecord: $(command -v arecord)"
   echo "sound devices:"; ls /dev/snd 2>/dev/null
-  aplay -l 2>&1 | head -20
-  arecord -l 2>&1 | head -20
+  T=""; command -v timeout >/dev/null 2>&1 && T="timeout 3"   # 1.6: never hang here on a stuck USB card
+  $T aplay -l 2>&1 | head -20
+  $T arecord -l 2>&1 | head -20
   c=/sys/devices/system/cpu/cpu0/cpufreq
   echo "cpu: now $(cat $c/scaling_cur_freq 2>/dev/null) kHz, min $(cat $c/scaling_min_freq 2>/dev/null), max $(cat $c/scaling_max_freq 2>/dev/null), governor $(cat $c/scaling_governor 2>/dev/null)"
 } > "$LOG" 2>&1

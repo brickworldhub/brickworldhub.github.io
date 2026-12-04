@@ -1,5 +1,59 @@
 # BrickAmbientFX (Sarta Edition) - changes
 
+## 1.8.0 - 2026-12-04
+This release brings together 1.5.0 (glitch upgrade), 1.6.0, 1.7.0 and 1.8.0: none of them came out on its own.
+The beta notes below say what changed step by step.
+
+### 1.8.0
+- Delay and reverb spillover on type change: the new type starts at once while the old one's tail rings out
+  (two instances of each; engine version 7).
+- Delay modulation can follow the tempo: A on DLY > Mod rate, then pick the note value.
+- Shimmer reverb Interval: octave up, fifth up, fourth up, octave + fifth, two octaves, octave down, fourth down.
+- RG40XXV: the analog stick plays the PLAY page moves like an XY pad.
+
+### 1.7.0
+- EQ section and EQ page: low cut, low shelf, two mid peaks, high shelf, high cut, mid width.
+- Chain order: FX page > Order puts COMP, AMP, EQ, MOD, DELAY and REVERB in any order (changing it fades through the
+  dry sound in 15 ms). The FX page chain picture follows the order.
+- Routing Split L/R: the left input into the delay, the right input into the reverb.
+- SET > Preset: A opens a list of all presets to jump straight to one.
+- Top bar tabs a little narrower, to fit EQ.
+
+## 1.6.0 beta 1 - 2026-12-04 (test version)
+- Cabinet IR: Cabinet = IR plays a speaker cabinet from a .wav impulse response in brickambientfx/irs (any rate,
+  mono or stereo, 16/24/32 bit or float; first 85 ms used; level set for you). Works with every amp type.
+  Three free IRs of our own are included. Engine version 5 (one new parameter; old presets sound the same).
+- AMP page: Cabinet (and the IR row) moved under Gain; Level moved to the TONE column.
+- Launcher: the sound card listing in the log can't hang the start any more (3 s limit).
+
+## 1.5.0 beta 5 - 2026-12-04 (test version)
+- Glitch Slices (Sync off): right now makes the slice longer, left shorter (it was the other way round).
+
+## 1.5.0 beta 4 - 2026-12-04 (test version)
+- Two spectral glitch events: FFT freeze (holds the sound as a shimmering pad for the slice) and FFT blur (smears
+  the sound into a soft wash). 16 events now; the grid is 5 x 4.
+
+## 1.5.0 beta 3 - 2026-12-04 (test version)
+- Three more glitch events: Mosaic (2 to 4 tiny loops spread left and right), Grain scatter (short grains from the
+  last second, pitch slowly wandering) and Bit flip (the low bits go bad). 14 events now; the grid is 5 x 3.
+- With many events on, the chain on the MOD page uses two letters per event.
+- README: connect the USB sound card after the console is on (with some cards plugged in at power-on, the console
+  can freeze at start).
+
+## 1.5.0 beta 2 - 2026-12-04 (test version)
+- Glitch Slices (without Sync): every step now changes the slice, from 25 ms to 1364 ms (the longest slice the
+  glitch can hold). Before, below 0.73 per second nothing changed and the screen said 2000 ms.
+
+## 1.5.0 beta 1 - 2026-12-02 (test version)
+- Glitch: choose which events can play. MOD page > Events > A opens a grid of blocks (A on / off, Y all / none,
+  B done). The glitch picks at random among the ones that are on. The MOD page shows the chain and lights the event
+  playing. Thanks to Kim for the idea.
+- Six new glitch events: Shuffle (an older slice, up to 2.7 s back), Ratchet up and Ratchet down (repeats that speed
+  up / slow down), Packet loss, Crush (sample rate and bits jumping around), Comb (metallic ring).
+- Glitch Color is now Intensity: how hard the new events hit.
+- Glitch Trigger: Clock, Attack (the event starts right after you play a note) or Both.
+- Presets from before 1.5 sound exactly the same (their old Variety setting becomes their set of events).
+
 ## 1.4.0 - 2026-12-02
 - Same as 1.4.0 beta 4 (tested on the TrimUI Brick), now in the normal brickambientfx folder.
 - New AMP type **Neural**: plays amp models made with Neural Amp Modeler (.nam) or AIDA-X (.json), for example the
