@@ -25,13 +25,13 @@
  "@context": "https://schema.org",
  "@type": "SoftwareApplication",
  "name": "BrickAmbientFX (Sarta Edition)",
- "softwareVersion": "1.4.0",
+ "softwareVersion": "1.8.0",
  "description": "A stereo effects unit for ambient music on the TrimUI Brick: compressor, amp and cabinet, modulation, delay and reverb, with freeze and split routing.",
  "applicationCategory": "MultimediaApplication",
  "operatingSystem": "KNULLI (TrimUI Brick, TrimUI Brick Pro, Anbernic RG40XXV)",
  "url": "https://brickworldhub.com/ambientfx.html",
  "image": "https://brickworldhub.com/brickambientfx-mockup.jpg",
- "downloadUrl": "https://brickworldhub.com/downloads/brickambientfx/BrickAmbientFX_v1.4.0.zip",
+ "downloadUrl": "https://brickworldhub.com/downloads/brickambientfx/BrickAmbientFX_v1.8.0.zip",
  "license": "https://www.gnu.org/licenses/gpl-3.0.html",
  "isAccessibleForFree": true,
  "offers": {
@@ -76,6 +76,7 @@
   <div class="wrap">
     <span class="name">BRICKAMBIENTFX</span>
     <nav aria-label="On this page">
+      <a href="#new">What's new</a>
       <a href="#setup">Setup</a>
       <a href="#chain">The chain</a>
       <a href="#install">Download</a>
@@ -87,18 +88,40 @@
 <main>
   <section id="top" class="wrap hero">
     <div class="hero-copy">
-      <p class="kicker">Ambient multi-effect · TrimUI Brick, Brick Pro and Anbernic RG40XXV · KNULLI · v1.4.0 · Sarta Edition</p>
+      <p class="kicker">Ambient multi-effect · TrimUI Brick, Brick Pro and Anbernic RG40XXV · KNULLI · v1.8.0 · Sarta Edition</p>
       <h1>Big rooms.<br>Long tails.<br>Slow swells.</h1>
-      <p style="max-width:34em">BrickAmbientFX is a stereo effects unit made for ambient music. It started from BrickFX, with the reverbs, delays and modulation pushed much further, plus a compressor, an amp with cabinets and a freeze button. Plug a USB synth or a USB audio interface into the Brick and play.</p>
+      <p style="max-width:34em">BrickAmbientFX is a stereo effects unit made for ambient music. It started from BrickFX, with the reverbs, delays and modulation pushed much further, plus a compressor, an amp with cabinets and IRs, an EQ and a freeze button. Plug a USB synth or a USB audio interface into the Brick and play.</p>
       <div class="ctas">
-        <a class="btn primary" href="/downloads/brickambientfx/BrickAmbientFX_v1.4.0.zip" download>Download v1.4.0</a>
-        <a class="btn" href="/downloads/brickambientfx/BrickAmbientFX_Manual_v1.4.0.pdf" target="_blank" rel="noopener">User manual (PDF)</a>
+        <a class="btn primary" href="/downloads/brickambientfx/BrickAmbientFX_v1.8.0.zip" download>Download v1.8.0</a>
+        <a class="btn" href="/downloads/brickambientfx/BrickAmbientFX_Manual_v1.8.0.pdf" target="_blank" rel="noopener">User manual (PDF)</a>
         <a class="btn" href="#chain">The chain</a>
       </div>
       <p class="small">Free and open source (GPL-3.0) · <a href="https://github.com/brickworldhub/brickworldhub.github.io/tree/main/src/brickambientfx" rel="noopener" target="_blank">Source code on GitHub</a></p>
     </div>
     <div>
       <img class="hero-img" src="brickambientfx-mockup.jpg" width="1000" height="1250" alt="BrickAmbientFX on a TrimUI Brick: the effect chain with delay and reverb side by side, and a long reverb tail">
+    </div>
+  </section>
+
+  <section id="new" class="band">
+    <div class="wrap section">
+      <h2>WHAT'S NEW IN 1.8.0</h2>
+      <p style="max-width:40em">The biggest update so far. Versions 1.5, 1.6 and 1.7 never came out on their own: they are all inside 1.8.0, one big step after 1.4.0.</p>
+      <div class="features">
+        <div class="feature"><h3>GLITCH UPGRADE</h3><p>Pick the glitch events you want from a grid, and see the chain of active events on the screen. Trigger on the Clock, on the Attack (when you play a note) or both. Color is now Intensity. Thanks to Kim for the idea.</p></div>
+        <div class="feature"><h3>16 GLITCH EVENTS</h3><p>Repeat, Reverse, Octave, Stop, Drop, Shuffle, Ratchet up, Ratchet down, Packet loss, Crush, Comb, Mosaic, Grain scatter, Bit flip, FFT freeze and FFT blur.</p></div>
+        <div class="feature"><h3>CABINET IR</h3><p>Set Cabinet to IR and play through a speaker cabinet from a .wav impulse response. It works with every amp type, NAM models too. Any sample rate, mono or stereo: the app uses the first 85 ms and sets the level for you.</p></div>
+        <div class="feature"><h3>3 FREE IRS</h3><p>Three IRs of our own come in the zip: BrickWorld 1x12 Open, 2x12 Warm and 4x12 Closed. Put your own .wav files in the brickambientfx/irs folder.</p></div>
+        <div class="feature"><h3>EQ PAGE</h3><p>A new EQ page: low cut, low shelf, two mids, high shelf and high cut.</p></div>
+        <div class="feature"><h3>CHAIN ORDER</h3><p>Put COMP, AMP, EQ, MOD, DELAY and REVERB in any order you like, from FX &gt; Order. The picture of the chain follows.</p></div>
+        <div class="feature"><h3>SPLIT L/R</h3><p>A new routing: the left input goes into the delay, the right input into the reverb. Two instruments on one audio interface.</p></div>
+        <div class="feature"><h3>SPILLOVER</h3><p>Change the delay or reverb type while you play: the new one starts at once and the old tail keeps ringing.</p></div>
+        <div class="feature"><h3>TEMPO + SHIMMER</h3><p>The delay modulation can follow the tempo. The Shimmer reverb has an Interval: octave, fifth, fourth, octave + fifth, two octaves, octave down or fourth down.</p></div>
+        <div class="feature"><h3>PRESET LIST</h3><p>Press A on the Preset row to open a list of all presets and jump straight to one.</p></div>
+        <div class="feature"><h3>RG40XXV STICK</h3><p>On the Anbernic RG40XXV the analog stick works as an XY pad on the PLAY page.</p></div>
+        <div class="feature"><h3>OLD PRESETS</h3><p>Your presets from older versions sound exactly the same as before. Just copy the new version over the old one.</p></div>
+      </div>
+      <p class="note lcd">Amp models are not in the zip, because of their licences: put your own NAM and AIDA-X files in the models folder. The three IRs are ours, so they come with the app.</p>
     </div>
   </section>
 
@@ -111,23 +134,25 @@
         <li><span class="dot">02</span><span>Run a cable from the Brick's <b>headphone jack</b> into your audio interface, mixer or amp.</span></li>
         <li><span class="dot">03</span><span>Open BrickAmbientFX. The input shows as <b>USB</b>, whatever device you use. Pick a preset and play.</span></li>
       </ol>
-      <p class="note lcd">Pages: I/O · FX · CMP · AMP · MOD · DLY · REV · SET</p>
+      <p class="note lcd">Pages: PLAY · I/O · FX · CMP · AMP · EQ · MOD · DLY · REV · SET</p>
+      <p class="small"><b>Tip:</b> plug the USB sound card in after you switch the console on. With some cards plugged in at power-on, the console can freeze at start. This is a KNULLI problem, not the app.</p>
     </div>
   </section>
 
   <section id="chain" class="band">
     <div class="wrap section">
       <h2>THE CHAIN</h2>
-      <p style="max-width:40em">COMP, AMP and cabinet, MOD, DELAY, REVERB. Run them one after the other, or use Split: delay and reverb side by side, with the delay on the left and the reverb on the right if you like. The stereo width goes up to 200%.</p>
+      <p style="max-width:40em">COMP, AMP and cabinet, EQ, MOD, DELAY, REVERB, in any order you like. Run them one after the other, or use Split: delay and reverb side by side. Or Split L/R: the left input into the delay, the right input into the reverb. The stereo width goes up to 200%.</p>
       <div class="features">
         <div class="feature"><h3>COMP</h3><p>Studio, opto or limiter. Or Swell, for slow volume swells with no attack, like a bow on a string.</p></div>
-        <div class="feature"><h3>AMP + CAB</h3><p>Clean, crunch, lead, fuzz, lo-fi or Neural, with bass, middle and treble, and five cabinets from 1x12 to an old radio.</p></div>
+        <div class="feature"><h3>AMP + CAB</h3><p>Clean, crunch, lead, fuzz, lo-fi or Neural, with bass, middle and treble. Five cabinets from 1x12 to an old radio, or IR: your own cabinet from a .wav file.</p></div>
         <div class="feature"><h3>NEURAL AMP</h3><p>Play through real amp captures: NAM (.nam) and AIDA-X (.json) models. Put your own model files in the models folder. The level is set by itself, so every model sounds about as loud.</p></div>
-        <div class="feature"><h3>MOD</h3><p>Chorus, ensemble, flanger, phaser, tremolo, auto-pan and vibrato. And Glitch: slices that repeat, play backwards, jump an octave or stop like a tape.</p></div>
+        <div class="feature"><h3>EQ</h3><p>Low cut, low shelf, two mids, high shelf and high cut, anywhere in the chain.</p></div>
+        <div class="feature"><h3>MOD</h3><p>Chorus, ensemble, flanger, phaser, tremolo, auto-pan and vibrato. And Glitch, with 16 events to choose from: repeats, reverse, octave, tape stop, ratchets, crush, grains, FFT freeze and more.</p></div>
         <div class="feature"><h3>DELAY</h3><p>Up to 4 seconds. Digital, tape, analog, dual, reverse and shimmer, with an octave up in the repeats.</p></div>
-        <div class="feature"><h3>REVERB</h3><p>Room, plate and hall, plus three for ambient: Cloud (huge), Shimmer (an octave up inside the reverb) and Bloom (it grows slowly).</p></div>
+        <div class="feature"><h3>REVERB</h3><p>Room, plate and hall, plus three for ambient: Cloud (huge), Shimmer (an octave, fifth or fourth inside the reverb) and Bloom (it grows slowly).</p></div>
         <div class="feature"><h3>FREEZE</h3><p>One tap on SELECT holds the delay and the reverb, so you can play on top of a sound that never ends.</p></div>
-        <div class="feature"><h3>NO CLICKS</h3><p>Change effect types, switch sections or routing while you play. Turn the delay or reverb off and the tail rings out.</p></div>
+        <div class="feature"><h3>NO CLICKS</h3><p>Change effect types, switch sections or routing while you play. Change the delay or reverb type, or turn it off, and the tail rings out.</p></div>
         <div class="feature"><h3>PLAY PAGE</h3><p>Play the effects live with the arrows: up and down sweep a filter, left and right push the effect you pick, like more delay or a longer reverb. Let go and it goes back to your preset.</p></div>
         <div class="feature"><h3>TUNER</h3><p>Built in, for guitar, bass or synth. Mute the sound while you tune, and set A from 430 to 450 Hz.</p></div>
         <div class="feature"><h3>PEDALS + JOYSTICK</h3><p>Learn a MIDI footswitch or expression pedal for each move and for the tuner. Or use the joystick on a MIDI keyboard to move the filter and the effect.</p></div>
@@ -151,10 +176,10 @@
         <p class="small">One download for every console: the app finds your console by itself and sets up the screen and the buttons.</p>
       </div>
       <div class="ctas">
-        <a class="btn primary" href="/downloads/brickambientfx/BrickAmbientFX_v1.4.0.zip" download>Download BrickAmbientFX 1.4.0</a>
-        <a class="btn" href="/downloads/brickambientfx/BrickAmbientFX_Manual_v1.4.0.pdf" target="_blank" rel="noopener">User manual (PDF)</a>
+        <a class="btn primary" href="/downloads/brickambientfx/BrickAmbientFX_v1.8.0.zip" download>Download BrickAmbientFX 1.8.0</a>
+        <a class="btn" href="/downloads/brickambientfx/BrickAmbientFX_Manual_v1.8.0.pdf" target="_blank" rel="noopener">User manual (PDF)</a>
       </div>
-      <p class="small">BrickAmbientFX_v1.4.0.zip · Free, GPL-3.0. The zip has the full source inside. The user manual (23 pages, PDF) shows every page and setting, with pictures. Want to read the code first? <a href="https://github.com/brickworldhub/brickworldhub.github.io/tree/main/src/brickambientfx" rel="noopener" target="_blank">See the source on GitHub</a>.</p>
+      <p class="small">BrickAmbientFX_v1.8.0.zip · Free, GPL-3.0. The zip has the full source and three free cabinet IRs inside. Plug the USB sound card in after you switch the console on. The user manual (27 pages, PDF) shows every page and setting, with pictures. Want to read the code first? <a href="https://github.com/brickworldhub/brickworldhub.github.io/tree/main/src/brickambientfx" rel="noopener" target="_blank">See the source on GitHub</a>.</p>
       <p>First, your console needs <a href="https://knulli.org/" rel="noopener" target="_blank">KNULLI</a>, a free system you put on the SD card. Get it and its install guide at <a href="https://knulli.org/" rel="noopener" target="_blank">knulli.org</a>.</p>
       <ol class="steps">
         <li><span class="dot">01</span><span>Download the zip and unzip it on your computer.</span></li>
@@ -170,16 +195,15 @@
       <h2>NEXT UP</h2>
       <ul class="list roadmap">
         <li><span>The chain, Split routing, freeze, 16 presets, switching without clicks. Tested on the Brick with a USB synth and an audio interface</span><span class="tag">v1.0</span></li>
+        <li><span>The big update: glitch upgrade with 16 events, cabinet IR, EQ page, chain in any order, Split L/R, spillover, tempo sync, shimmer interval, preset list, RG40XXV stick</span><span class="tag">v1.8.0</span></li>
         <li><span>Neural amp: load your own NAM and AIDA-X amp models. Light models run on the Brick, heavy ones are refused so the sound never breaks up</span><span class="tag">v1.4.0</span></li>
         <li><span>PLAY page: play the effects live with the arrows, a footswitch or a keyboard joystick. Built-in tuner</span><span class="tag">v1.3.0</span></li>
         <li><span>Tested on the TrimUI Brick Pro too: same zip, works as on the Brick</span><span class="tag">Tested</span></li>
         <li><span>Save your own presets: 128 presets numbered 0-127 like MIDI program change. 0-15 factory, 16-127 yours, with a name</span><span class="tag">v1.2.0</span></li>
         <li><span>Now also runs on the Anbernic RG40XXV. One zip for both: the app finds your console by itself</span><span class="tag">v1.1.0</span></li>
         <li><span>Choose the USB input on adapters with more than one (mic in and line in). The line input now switches on by itself</span><span class="tag">v1.0.2</span></li>
-        <li><span>EQ and a full-screen oscilloscope, like in BrickFX</span><span class="tag">Next</span></li>
-        <li><span>Change the order of the sections, and a second Split mode (left input to one path, right input to the other)</span><span class="tag">Later</span></li>
+        <li><span>A full-screen oscilloscope, like in BrickFX</span><span class="tag">Next</span></li>
         <li><span>A looper to capture what you play</span><span class="tag">Idea</span></li>
-        <li><span>Choose the shimmer interval: fifth, octave or more</span><span class="tag">Idea</span></li>
       </ul>
     </div>
   </section>
