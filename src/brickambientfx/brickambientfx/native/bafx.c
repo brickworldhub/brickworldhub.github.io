@@ -56,17 +56,38 @@ enum { P_ON, P_INGAIN, P_OUTGAIN, P_ROUTE, P_TRAILS, P_FREEZE, P_ROUTING, P_BALA
        P_DLY_MODDEPTH, P_DLY_MODRATE, P_DLY_COLOR,
        P_REV_TYPE, P_REV_DECAY, P_REV_PRE, P_REV_DAMP, P_REV_LOCUT, P_REV_MOD, P_REV_COLOR, P_REV_MIX,
        P_AMP_MODEL,               /* 1.4.0: serial of the neural model the app wants (0 = none) */
+       P_GL_EVENTS, P_GL_TRIG,    /* 1.5.0: glitch events switched on (bit n = event n+1), trigger clock/attack/both */
+       P_AMP_IR,                  /* 1.6.0: serial of the cabinet IR the app wants (0 = none), with Cabinet = IR */
+       P_EQ_TYPE, P_EQ_LCUT, P_EQ_LOW, P_EQ_LOWF, P_EQ_LMID, P_EQ_LMIDF, P_EQ_HMID, P_EQ_HMIDF,   /* 1.7.0: EQ */
+       P_EQ_HIGH, P_EQ_HIGHF, P_EQ_HCUT, P_EQ_Q,
+       P_ORDER,                   /* 1.7.0: chain order, 6 digits base 6 (0 = the usual order) */
+       P_REV_SHIFT,               /* 1.8.0: shimmer reverb interval in semitones (12 = octave up) */
        P_COUNT };
 enum { MODE_STEREO, MODE_PINGPONG, MODE_MONO };
 enum { ROUTE_STEREO, ROUTE_L, ROUTE_R, ROUTE_SUM };
-enum { ROUTING_SERIAL, ROUTING_PARALLEL };
+enum { ROUTING_SERIAL, ROUTING_PARALLEL, ROUTING_SPLIT_LR };   /* split L/R: 1.7.0 */
+enum { B_CMP, B_EQ, B_AMP, B_MOD, B_DLY, B_REV, NBLOCK };       /* chain blocks (1.7.0) */
 enum { CMP_OFF, CMP_STUDIO, CMP_OPTO, CMP_LIMIT, CMP_SWELL };
 enum { AMP_OFF, AMP_CLEAN, AMP_CRUNCH, AMP_LEAD, AMP_FUZZ, AMP_LOFI, AMP_NEURAL };
-enum { CAB_OFF, CAB_1X12, CAB_2X12, CAB_4X12, CAB_RADIO };
+enum { CAB_OFF, CAB_1X12, CAB_2X12, CAB_4X12, CAB_RADIO, CAB_IR };
 enum { MOD_OFF, MOD_CHORUS, MOD_ENSEMBLE, MOD_FLANGER, MOD_PHASER, MOD_TREMOLO, MOD_PAN, MOD_VIBRATO, MOD_GLITCH };
 enum { DLY_OFF, DLY_DIGITAL, DLY_TAPE, DLY_ANALOG, DLY_DUAL, DLY_REVERSE, DLY_SHIMMER };
 enum { REV_OFF, REV_ROOM, REV_PLATE, REV_HALL, REV_CLOUD, REV_SHIMMER, REV_BLOOM };
-enum { GL_NONE, GL_REPEAT, GL_REVERSE, GL_OCTAVE, GL_STOP, GL_DROP };
+enum { GL_NONE, GL_REPEAT, GL_REVERSE, GL_OCTAVE, GL_STOP, GL_DROP,
+       GL_SHUFFLE, GL_RAT_UP, GL_RAT_DOWN, GL_PACKET, GL_CRUSH, GL_COMB,   /* 1.5.0: six more */
+       GL_MOSAIC, GL_GRAIN, GL_BITFLIP,                                   /* 1.5.0 phase B: three more */
+       GL_SFREEZE, GL_SBLUR, GL_COUNT };                                  /* 1.5.0 phase C: spectral */
+enum { TRIG_CLOCK, TRIG_ATTACK, TRIG_BOTH };
+#define COMB_N 2048                /* glitch comb: up to 42 ms */
+#define MOS_N 4                    /* glitch mosaic: read heads */
+#define GR_N 16                    /* glitch grain scatter: grains */
+#define SP_N 2048                  /* glitch spectral: FFT size (43 ms), hop SP_N / 4 */
+#define SP_H (SP_N / 4)
+#define SP_B (SP_N / 2 + 1)
+#define IR_B 128                   /* cabinet IR (1.6.0): partition = block, FFT of twice that */
+#define IR_F (2 * IR_B)
+#define IR_P 32                    /* up to 32 partitions: 4096 samples, 85 ms */
+typedef struct { float re[IR_P][IR_F], im[IR_P][IR_F]; int np, serial; } IrSlot;
 
 enum { BQ_LP, BQ_HP, BQ_PEAK, BQ_LSHELF, BQ_HSHELF };
 typedef struct { float b0, b1, b2, a1, a2, z1[2], z2[2]; float key[4]; int on; } Biquad;
@@ -77,7 +98,7 @@ typedef struct { float *buf; unsigned mask; int len; } Line;
 /* section crossfade: `cur` is the key now running (type, or type*8 + mode / cab), pos 0..1 its fade */
 typedef struct { int cur; float pos; } XF;
 /* delay / reverb: crossfade for type changes, plus an input gate for spillover when switched off */
-typedef struct { XF xf; float pin, tg; int quiet, tail_n; } Spill;
+typedef struct { XF xf; float pin, tg; int quiet, tail_n, kill; } Spill;
 /* 1.4.0 neural amp: a model loaded by the app from libnamx (NAM / AIDA-X), called through a function pointer */
 typedef void (*NxFn)(void *h, const float *in, float *out, int n);
 typedef struct { NxFn fn; void *h; float norm; int serial; } NxSlot;
@@ -98,6 +119,23 @@ typedef struct {
     int taps[14];
     Pitch ps;
 } Reverb;
+/* 1.8.0: delay and reverb each have two instances, so a new type can start while the old one's tail rings out */
+typedef struct {
+    float *dl, *dr;
+    unsigned dw;
+    float dcur[2];                  /* current delay (samples), glides toward the target: tape-like, no clicks */
+    double mph, flut, wow;          /* delay modulation LFO, tape flutter and wow */
+    float mdepth;
+    float dry_s, wet_s;
+    float tone_z[2];
+    float rc;                       /* reverse: phase in the window */
+    Line dif[2][3];
+    unsigned difw;
+    Pitch dps[2];
+    int dly_prev;
+    Biquad lp, hp;
+} Dly;
+typedef struct { Reverb rv; float rdry_s, rwet_s; int rev_prev; } RevI;
 
 typedef struct {
     int sr, block;
@@ -129,30 +167,38 @@ typedef struct {
     unsigned gw;
     int gcnt, gS, gev, gsub, gstart;
     float grp, genv;
+    /* 1.5.0 glitch events */
+    float gseg_len; int gseg_pos, gseg_base;          /* ratchets */
+    int gpk_len, gpk_pos, gpk_mode, gpk_src, gpk_last, gpk_last_len;   /* packet loss */
+    int gcr_hold, gcr_cnt, gcr_jit; float gcr_q, gcr_l, gcr_r;       /* S&H crush */
+    float gcomb[2][COMB_N]; int gcd; float gcfb;      /* comb */
+    int gsh_off, gsh_rev;                             /* shuffle */
+    int gfill;                                        /* samples in the glitch buffer since it started */
+    float gmo_pos[MOS_N], gmo_spd[MOS_N], gmo_pl[MOS_N], gmo_pr[MOS_N], gmo_gain;   /* mosaic */
+    int gmo_base[MOS_N], gmo_len[MOS_N], gmo_n;
+    float ggr_pos[GR_N], ggr_inc[GR_N], ggr_pl[GR_N], ggr_pr[GR_N], ggr_drift, ggr_gain;   /* grain scatter */
+    int ggr_len[GR_N], ggr_age[GR_N], ggr_base[GR_N], ggr_next, ggr_n;
+    int gbf_old, gbf_new, gbf_t, gbf_hold; float gbf_env;                   /* bit-flip */
+    /* spectral freeze / blur (1.5.0 phase C): one complex FFT carries left (real) and right (imaginary) */
+    float sp_re[SP_N], sp_im[SP_N], sp_win[SP_N], sp_cos[SP_N / 2], sp_sin[SP_N / 2];
+    short sp_brv[SP_N]; int sp_ready;
+    float sp_ml[SP_B], sp_mr[SP_B], sp_pl[SP_B], sp_pr[SP_B];
+    float sp_ola[2][2 * SP_N]; int sp_op, sp_hc; float sp_jit, sp_tsm, sp_gain; int sp_fsm;
+    float sp_al[SP_B], sp_ar[SP_B];   /* freeze: each bin's real frequency, as phase per hop */
+    int sp_nf, sp_t, sp_first; float sp_nl[SP_B], sp_nr[SP_B];        /* frames so far, samples since the first (the live sound fades out as they fill in) */
+    float gen_f, gen_s; int gcool, gpend, gpend_ev;   /* attack trigger */
     unsigned rnd;
-    /* delay */
-    float *dl, *dr;
-    unsigned dw;
-    float dcur[2];                  /* current delay (samples), glides toward the target: tape-like, no clicks */
-    double mph, flut, wow;          /* delay modulation LFO, tape flutter and wow */
-    float mdepth;
-    float dry_s, wet_s;
-    float tone_z[2];
-    float rc;                       /* reverse: phase in the window */
-    Line dif[2][3];
-    unsigned difw;
-    Pitch dps[2];
-    int dly_prev;
-    Biquad lp, hp;
+    /* delay: two instances (1.8.0), D = the one the code below works on */
+    Dly dx[2]; Dly *D; int dly_a;
     /* switching: each section fades out, changes over while silent, fades back in (S-curve).
      * Delay and reverb switched off only close their input: echoes and tail ring out (spillover). */
-    XF xf_cmp, xf_amp, xf_mod, xf_route;
-    Spill sp_dly, sp_rev;
+    XF xf_cmp, xf_amp, xf_mod, xf_route, xf_eq;
+    Biquad eq[6];                          /* 1.7.0: low cut, low shelf, two peaks, high shelf, high cut */
+    int ord_cur; float ord_pos;            /* 1.7.0: chain order now playing, and its fade */
+    Spill sp_dly[2], sp_rev[2];
     float XG[MAXBLOCK], XI[MAXBLOCK], TL[MAXBLOCK], TR[MAXBLOCK];
-    /* reverb */
-    Reverb rv;
-    float rdry_s, rwet_s;
-    int rev_prev;
+    /* reverb: two instances (1.8.0), RI = the one the code below works on */
+    RevI rx[2]; RevI *RI; int rev_a;
     /* input ring (written by the capture thread) */
     float *rb;
     volatile unsigned long long wpos;
@@ -204,6 +250,13 @@ typedef struct {
      * the AMP section changes over to that model's serial (key), so a model change is a 10 ms crossfade */
     NxSlot nx_act, nx_pend;
     pthread_mutex_t nx_lock;
+    /* cabinet IR (1.6.0): two slots; the app writes the one the audio thread is not using (under ir_lock).
+     * Left and right go through one complex FFT (left real, right imaginary): the IR is real, so one product does both */
+    IrSlot ir[2]; int ir_use, ir_run; pthread_mutex_t ir_lock;
+    float ir_xr[IR_P][IR_F], ir_xi[IR_P][IR_F];       /* spectra of the last IR_P input blocks */
+    float ir_inl[IR_F], ir_inr[IR_F], ir_outl[IR_B], ir_outr[IR_B];
+    float ir_fr[IR_F], ir_fi[IR_F], ir_cos[IR_F / 2], ir_sin[IR_F / 2]; short ir_rev[IR_F];
+    int ir_pos, ir_head, ir_ready;
     float nx_in[MAXBLOCK], nx_out[MAXBLOCK], nx_load;
     int nx_bad;
     float tun_buf[TUNE_N];
@@ -541,7 +594,7 @@ static void mod_block(Eng *g, float *L, float *R, int n, int type) {
     if (g->mod_prev != type) {
         memset(g->ph_x, 0, sizeof(g->ph_x)); memset(g->ph_y, 0, sizeof(g->ph_y));
         g->ph_fb[0] = g->ph_fb[1] = 0; g->fl_fb[0] = g->fl_fb[1] = 0;
-        g->gcnt = 0; g->gev = GL_NONE; g->genv = 0;
+        g->gcnt = 0; g->gev = GL_NONE; g->genv = 0; g->gpend = 0; g->gcool = 0; g->gfill = 0;
         memset(g->ch_d, 0, sizeof(g->ch_d)); memset(g->ch_inc, 0, sizeof(g->ch_inc));
         g->mod_prev = type;
     }
@@ -652,41 +705,320 @@ static inline float edge(int a, int b, int n) {
 }
 
 /* Glitch: the input is cut into slices (rate = slices per second, or a note value from the tempo).
- * At each slice a dice roll (depth) may replace it with the slice before: repeated (stutter), reversed,
- * an octave up, slowed to a stop, or dropped out. Color opens up more kinds of event. */
+ * At each slice a dice roll (Chance) may replace it with an event, picked at random among the events switched
+ * on (P_GL_EVENTS): repeat (stutter), reverse, octave up, tape stop, drop out, and since 1.5.0 shuffle (an older
+ * slice), ratchet up / down (repeats that speed up / slow down), packet loss, S&H crush, comb. Intensity
+ * (Color) sets how hard the new ones are. Phase B adds mosaic (2-4 heads on tiny loops, spread left / right),
+ * grain scatter (8-16 short grains of the last second, pitch wandering) and bit-flip (low bits go bad). Trigger: on the clock, on note attacks, or both. Every event fades in
+ * from the live sound and is fully out before its slice ends. */
+static const float COMB_NOTES[12] = {110.0f, 123.47f, 130.81f, 146.83f, 164.81f, 174.61f, 196.0f, 220.0f,
+                                     246.94f, 261.63f, 293.66f, 329.63f};
+
+/* ---- spectral glitch: radix-2 FFT, size SP_N */
+static void sp_init(Eng *g) {
+    if (g->sp_ready) return;
+    int bits = 0; while ((1 << bits) < SP_N) bits++;
+    for (int i = 0; i < SP_N; i++) {
+        int r = 0; for (int b = 0; b < bits; b++) if (i & (1 << b)) r |= 1 << (bits - 1 - b);
+        g->sp_brv[i] = (short)r;
+        g->sp_win[i] = 0.5f - 0.5f * cosf((float)(TWO_PI * i / SP_N));
+    }
+    for (int k = 0; k < SP_N / 2; k++) { g->sp_cos[k] = cosf((float)(TWO_PI * k / SP_N)); g->sp_sin[k] = -sinf((float)(TWO_PI * k / SP_N)); }
+    g->sp_ready = 1;
+}
+static void sp_fft(Eng *g, int inverse) {               /* in place on sp_re / sp_im; inverse is not scaled */
+    float *re = g->sp_re, *im = g->sp_im;
+    for (int i = 0; i < SP_N; i++) { int j = g->sp_brv[i]; if (j > i) { float t = re[i]; re[i] = re[j]; re[j] = t; t = im[i]; im[i] = im[j]; im[j] = t; } }
+    float sg = inverse ? -1.0f : 1.0f;
+    for (int len = 2; len <= SP_N; len <<= 1) {
+        int half = len >> 1, step = SP_N / len;
+        for (int i = 0; i < SP_N; i += len)
+            for (int k = 0; k < half; k++) {
+                float c = g->sp_cos[k * step], sn = sg * g->sp_sin[k * step];
+                int a = i + k, b = a + half;
+                float tr = re[b] * c - im[b] * sn, ti = re[b] * sn + im[b] * c;
+                re[b] = re[a] - tr; im[b] = im[a] - ti; re[a] += tr; im[a] += ti;
+            }
+    }
+}
+/* analyse the SP_N samples of the glitch buffer that end at `end`: magnitudes (and phases) of left and right */
+static void sp_analyse(Eng *g, unsigned end, float *ml, float *mr, float *pl, float *pr) {
+    for (int i = 0; i < SP_N; i++) {
+        unsigned idx = (end - SP_N + 1 + (unsigned)i) & GMASK;
+        g->sp_re[i] = g->gl[idx] * g->sp_win[i]; g->sp_im[i] = g->gr[idx] * g->sp_win[i];
+    }
+    sp_fft(g, 0);
+    for (int k = 0; k < SP_B; k++) {
+        int nk = (SP_N - k) & (SP_N - 1);
+        float ar = g->sp_re[k], ai = g->sp_im[k], br = g->sp_re[nk], bi = g->sp_im[nk];
+        float lr = 0.5f * (ar + br), li = 0.5f * (ai - bi), rr = 0.5f * (ai + bi), ri = -0.5f * (ar - br);
+        ml[k] = sqrtf(lr * lr + li * li); mr[k] = sqrtf(rr * rr + ri * ri);
+        if (pl) { pl[k] = atan2f(li, lr); pr[k] = atan2f(ri, rr); }
+    }
+}
+/* build one frame from magnitudes + phases, window it and add it to the output, `skip` samples in */
+static void sp_synth(Eng *g, const float *ml, const float *mr, const float *pl, const float *pr, int skip) {
+    for (int k = 0; k < SP_B; k++) {
+        float lr = ml[k] * cosf(pl[k]), li = ml[k] * sinf(pl[k]), rr = mr[k] * cosf(pr[k]), ri = mr[k] * sinf(pr[k]);
+        if (k == 0 || k == SP_N / 2) { g->sp_re[k] = lr; g->sp_im[k] = rr; continue; }
+        g->sp_re[k] = lr - ri; g->sp_im[k] = li + rr;
+        g->sp_re[SP_N - k] = lr + ri; g->sp_im[SP_N - k] = -li + rr;
+    }
+    sp_fft(g, 1);
+    const float sc = g->sp_gain / ((float)SP_N * 1.5f);  /* Hann x Hann at 4x overlap adds up to 1.5 */
+    for (int i = skip; i < SP_N; i++) {
+        int o = (g->sp_op + i - skip) & (2 * SP_N - 1);
+        g->sp_ola[0][o] += g->sp_re[i] * g->sp_win[i] * sc;
+        g->sp_ola[1][o] += g->sp_im[i] * g->sp_win[i] * sc;
+    }
+}
+/* one hop: freeze keeps its magnitudes and lets the phases run on (with some jitter); blur follows the input,
+ * smeared in time and across neighbouring frequencies, with its phases scrambled */
+static void sp_frame(Eng *g, int ev, int skip) {
+    if (ev == GL_SBLUR) {
+        static float tl[SP_B], tr[SP_B];                 /* audio thread only */
+        const float *nl = g->sp_nl, *nr = g->sp_nr;      /* analysed half a hop before (spreads the CPU) */
+        float a = g->sp_first ? 0.0f : g->sp_tsm, el = 0, er = 0;
+        g->sp_first = 0;
+        for (int k = 0; k < SP_B; k++) {
+            g->sp_ml[k] = a * g->sp_ml[k] + (1 - a) * nl[k]; g->sp_mr[k] = a * g->sp_mr[k] + (1 - a) * nr[k];
+            el += g->sp_ml[k] * g->sp_ml[k]; er += g->sp_mr[k] * g->sp_mr[k];
+        }
+        for (int pass = 0; pass < g->sp_fsm; pass++) {
+            for (int k = 0; k < SP_B; k++) {
+                int k0 = k > 0 ? k - 1 : 0, k1 = k < SP_B - 1 ? k + 1 : k;
+                tl[k] = 0.25f * g->sp_ml[k0] + 0.5f * g->sp_ml[k] + 0.25f * g->sp_ml[k1];
+                tr[k] = 0.25f * g->sp_mr[k0] + 0.5f * g->sp_mr[k] + 0.25f * g->sp_mr[k1];
+            }
+            memcpy(g->sp_ml, tl, sizeof(tl)); memcpy(g->sp_mr, tr, sizeof(tr));
+        }
+        float fl = 0, fr = 0;                            /* smearing across frequencies keeps the energy */
+        for (int k = 0; k < SP_B; k++) { fl += g->sp_ml[k] * g->sp_ml[k]; fr += g->sp_mr[k] * g->sp_mr[k]; }
+        float gl = fl > 1e-12f ? sqrtf(el / fl) : 1.0f, gr = fr > 1e-12f ? sqrtf(er / fr) : 1.0f;
+        for (int k = 0; k < SP_B; k++) { g->sp_ml[k] *= gl; g->sp_mr[k] *= gr; }
+    }
+    float j = g->sp_jit * PI_F;
+    for (int k = 0; k < SP_B; k++) {
+        float al = ev == GL_SFREEZE ? g->sp_al[k] : 0.0f, ar = ev == GL_SFREEZE ? g->sp_ar[k] : 0.0f;
+        g->sp_pl[k] = fmodf(g->sp_pl[k] + al + j * (2.0f * rnd01(&g->rnd) - 1.0f), 2.0f * PI_F);
+        g->sp_pr[k] = fmodf(g->sp_pr[k] + ar + j * (2.0f * rnd01(&g->rnd) - 1.0f), 2.0f * PI_F);
+    }
+    sp_synth(g, g->sp_ml, g->sp_mr, g->sp_pl, g->sp_pr, skip);
+}
+
+/* ---- cabinet IR (1.6.0): uniformly partitioned convolution, overlap-save, 128-sample latency */
+static void ir_init(Eng *g) {
+    if (g->ir_ready) return;
+    int bits = 0; while ((1 << bits) < IR_F) bits++;
+    for (int i = 0; i < IR_F; i++) {
+        int r = 0; for (int b = 0; b < bits; b++) if (i & (1 << b)) r |= 1 << (bits - 1 - b);
+        g->ir_rev[i] = (short)r;
+    }
+    for (int k = 0; k < IR_F / 2; k++) { g->ir_cos[k] = cosf((float)(TWO_PI * k / IR_F)); g->ir_sin[k] = -sinf((float)(TWO_PI * k / IR_F)); }
+    g->ir_ready = 1;
+}
+static void ir_fft(const Eng *g, float *re, float *im, int inverse) {
+    for (int i = 0; i < IR_F; i++) { int j = g->ir_rev[i]; if (j > i) { float t = re[i]; re[i] = re[j]; re[j] = t; t = im[i]; im[i] = im[j]; im[j] = t; } }
+    float sg = inverse ? -1.0f : 1.0f;
+    for (int len = 2; len <= IR_F; len <<= 1) {
+        int half = len >> 1, step = IR_F / len;
+        for (int i = 0; i < IR_F; i += len)
+            for (int k = 0; k < half; k++) {
+                float c = g->ir_cos[k * step], sn = sg * g->ir_sin[k * step];
+                int a = i + k, b = a + half;
+                float tr = re[b] * c - im[b] * sn, ti = re[b] * sn + im[b] * c;
+                re[b] = re[a] - tr; im[b] = im[a] - ti; re[a] += tr; im[a] += ti;
+            }
+    }
+}
+static void ir_clear(Eng *g) {
+    memset(g->ir_xr, 0, sizeof(g->ir_xr)); memset(g->ir_xi, 0, sizeof(g->ir_xi));
+    memset(g->ir_inl, 0, sizeof(g->ir_inl)); memset(g->ir_inr, 0, sizeof(g->ir_inr));
+    memset(g->ir_outl, 0, sizeof(g->ir_outl)); memset(g->ir_outr, 0, sizeof(g->ir_outr));
+    g->ir_pos = 0; g->ir_head = 0;
+}
+/* L, R through the IR of `serial` (nothing loaded for it: they go through as they are, 128 samples late) */
+static void ir_block(Eng *g, float *L, float *R, int n, int serial) {
+    if (g->ir[g->ir_use].serial != serial && pthread_mutex_trylock(&g->ir_lock) == 0) {
+        if (g->ir[1 - g->ir_use].serial == serial) g->ir_use = 1 - g->ir_use;
+        pthread_mutex_unlock(&g->ir_lock);
+    }
+    if (g->ir_run != serial) { ir_clear(g); g->ir_run = serial; }
+    const IrSlot *s = &g->ir[g->ir_use];
+    int ok = s->serial == serial && serial != 0 && s->np > 0;
+    for (int i = 0; i < n; i++) {
+        int q = g->ir_pos;
+        g->ir_inl[IR_B + q] = L[i]; g->ir_inr[IR_B + q] = R[i];
+        L[i] = g->ir_outl[q]; R[i] = g->ir_outr[q];
+        if (++g->ir_pos < IR_B) continue;
+        g->ir_pos = 0;
+        int h = g->ir_head = (g->ir_head + IR_P - 1) % IR_P;     /* newest block's spectrum goes here */
+        if (ok) {
+            memcpy(g->ir_xr[h], g->ir_inl, sizeof(g->ir_inl)); memcpy(g->ir_xi[h], g->ir_inr, sizeof(g->ir_inr));
+            ir_fft(g, g->ir_xr[h], g->ir_xi[h], 0);
+            float *yr = g->ir_fr, *yi = g->ir_fi;
+            memset(yr, 0, sizeof(g->ir_fr)); memset(yi, 0, sizeof(g->ir_fi));
+            for (int pp = 0; pp < s->np; pp++) {
+                const float *xr = g->ir_xr[(h + pp) % IR_P], *xi = g->ir_xi[(h + pp) % IR_P];
+                const float *hr = s->re[pp], *hi = s->im[pp];
+                for (int k = 0; k < IR_F; k++) { yr[k] += xr[k] * hr[k] - xi[k] * hi[k]; yi[k] += xr[k] * hi[k] + xi[k] * hr[k]; }
+            }
+            ir_fft(g, yr, yi, 1);
+            for (int k = 0; k < IR_B; k++) { g->ir_outl[k] = yr[IR_B + k] * (1.0f / IR_F); g->ir_outr[k] = yi[IR_B + k] * (1.0f / IR_F); }
+        } else {
+            memcpy(g->ir_outl, g->ir_inl + IR_B, IR_B * 4); memcpy(g->ir_outr, g->ir_inr + IR_B, IR_B * 4);
+        }
+        memcpy(g->ir_inl, g->ir_inl + IR_B, IR_B * 4); memcpy(g->ir_inr, g->ir_inr + IR_B, IR_B * 4);
+    }
+}
+
+static void gl_start(Eng *g, int ev, int S, unsigned w, int attack_sub, float inten) {
+    float sr = (float)g->sr;
+    g->gev = ev;
+    g->gS = S; g->gcnt = S;
+    g->gstart = (int)w;
+    g->grp = 0;
+    g->glitch_count++;
+    if (attack_sub > 0) {                                        /* started by a note: stutter the attack itself */
+        int div = 1 << (xrand(&g->rnd) % 3);
+        g->gsub = attack_sub / div;
+    } else {
+        int div = 1 << (xrand(&g->rnd) % 3);                     /* repeats: whole, half or quarter slice */
+        g->gsub = ev == GL_REPEAT ? S / div : S;
+    }
+    if (g->gsub < 256) g->gsub = 256;
+    switch (ev) {
+    case GL_SHUFFLE: {                                           /* an older slice from up to 2.7 s back */
+        int maxoff = GSIZE / 2 - 2 * S - 64;
+        if (maxoff > g->gfill - S - 64) maxoff = g->gfill - S - 64;   /* only sound that was really recorded */
+        int range = (int)((float)(maxoff - S) * (0.15f + 0.85f * inten));
+        g->gsh_off = S + (range > 0 ? (int)(rnd01(&g->rnd) * (float)range) : 0);
+        g->gsh_rev = rnd01(&g->rnd) < 0.3f;
+        break; }
+    case GL_RAT_UP: case GL_RAT_DOWN: {
+        int L0 = attack_sub > 0 ? attack_sub : S / 2;
+        if (L0 < 512) L0 = 512;
+        g->gseg_base = (int)w - L0;
+        g->gseg_len = ev == GL_RAT_UP ? (float)L0 : fmaxf(240.0f, (float)L0 / 16.0f);
+        g->gseg_pos = 0;
+        g->gsub = L0;
+        break; }
+    case GL_PACKET:
+        g->gpk_len = 0; g->gpk_pos = 0; g->gpk_mode = 0; g->gpk_last = (int)w - 480; g->gpk_last_len = 480;
+        break;
+    case GL_CRUSH:
+        g->gcr_cnt = 0; g->gcr_jit = 0; g->gcr_hold = 2; g->gcr_q = 256.0f; g->gcr_l = g->gcr_r = 0;
+        break;
+    case GL_COMB:
+        memset(g->gcomb, 0, sizeof(g->gcomb));
+        g->gcd = (int)clampf(sr / COMB_NOTES[xrand(&g->rnd) % 12] / (1 << (xrand(&g->rnd) % 2)), 16.0f, (float)(COMB_N - 2));
+        g->gcfb = 0.75f + 0.22f * inten;
+        break;
+    case GL_MOSAIC: {                                            /* 2-4 heads, each looping a tiny bit of the past */
+        int nh = 2 + (int)(inten * 2.99f);
+        if (g->gfill < (int)(0.03f * sr) * 3 + 256) nh = 0;          /* just started: not enough sound yet */
+        g->gmo_n = nh;
+        g->gmo_gain = sqrtf(2.0f / (float)nh);
+        float spread = 0.3f + 0.7f * inten;
+        for (int k = 0; k < nh; k++) {
+            int len = (int)((0.025f + rnd01(&g->rnd) * (0.10f - 0.06f * inten)) * sr);
+            if (3 * len + 128 > g->gfill) len = (g->gfill - 128) / 3;
+            int maxoff = S;
+            if (maxoff > g->gfill - 3 * len - 64) maxoff = g->gfill - 3 * len - 64;
+            int off = 2 * len + (maxoff > 0 ? (int)(rnd01(&g->rnd) * (float)maxoff) : 0);
+            float r = rnd01(&g->rnd);
+            g->gmo_spd[k] = r < 0.4f ? 1.0f : r < 0.6f ? 2.0f : r < 0.8f ? -1.0f : 0.5f;
+            g->gmo_len[k] = len;
+            g->gmo_base[k] = (int)w - off;
+            g->gmo_pos[k] = g->gmo_spd[k] < 0 ? (float)(len - 1) : 0.0f;
+            float pan = (nh > 1 ? 2.0f * (float)k / (float)(nh - 1) - 1.0f : 0.0f) * spread;
+            g->gmo_pl[k] = sqrtf(0.5f * (1.0f - pan)); g->gmo_pr[k] = sqrtf(0.5f * (1.0f + pan));
+        }
+        break; }
+    case GL_GRAIN:
+        for (int k = 0; k < GR_N; k++) g->ggr_len[k] = 0;
+        g->ggr_n = 8 + (int)(8.0f * inten);
+        g->ggr_gain = sqrtf(3.7f / (float)g->ggr_n);
+        g->ggr_next = 0; g->ggr_drift = 0;
+        break;
+    case GL_BITFLIP:
+        g->gbf_old = g->gbf_new = 0; g->gbf_t = 0; g->gbf_hold = 0; g->gbf_env = 0;
+        break;
+    case GL_SFREEZE: case GL_SBLUR: {
+        sp_init(g);
+        memset(g->sp_ola, 0, sizeof(g->sp_ola)); g->sp_op = 0;
+        g->sp_nf = 0; g->sp_t = 0; g->sp_first = 1;
+        g->sp_hc = ev == GL_SFREEZE ? 64 : SP_H / 2 + 1;     /* not all the FFTs in the first block (spreads the CPU) */
+        if (g->gfill < SP_N + SP_H + 64) { g->gev = GL_NONE; break; }   /* just started: not enough sound yet */
+        g->sp_jit = ev == GL_SFREEZE ? 0.03f + 0.25f * inten : 0.3f + 0.7f * inten;
+        g->sp_tsm = 0.5f + 0.45f * inten; g->sp_fsm = 1 + (int)(3.0f * inten);
+        g->sp_gain = 1.0f + 0.43f * g->sp_jit + 1.2f * g->sp_jit * g->sp_jit * g->sp_jit;   /* scrambled phases add up weaker (measured) */
+        if (ev == GL_SFREEZE) {
+            /* two frames one hop apart: the phase change gives each bin's real frequency (phase vocoder) */
+            static float ml0[SP_B], mr0[SP_B];
+            sp_analyse(g, w - SP_H, ml0, mr0, g->sp_al, g->sp_ar);
+            sp_analyse(g, w, g->sp_ml, g->sp_mr, g->sp_pl, g->sp_pr);
+            for (int k = 0; k < SP_B; k++) {
+                float c = (float)(k & 3) * (0.5f * PI_F);       /* bin centre: k * 2pi * hop / N */
+                float dl = g->sp_pl[k] - g->sp_al[k] - c, dr = g->sp_pr[k] - g->sp_ar[k] - c;
+                dl -= 2.0f * PI_F * roundf(dl / (2.0f * PI_F)); dr -= 2.0f * PI_F * roundf(dr / (2.0f * PI_F));
+                g->sp_al[k] = c + dl; g->sp_ar[k] = c + dr;
+            }
+        }
+        break; }
+    default: break;
+    }
+}
+
+static int gl_pick(Eng *g, int mask) {
+    int opts[GL_COUNT], k = 0;
+    for (int e = GL_REPEAT; e < GL_COUNT; e++) if (mask & (1 << (e - 1))) opts[k++] = e;
+    return k ? opts[xrand(&g->rnd) % k] : GL_NONE;
+}
+
 static void glitch_block(Eng *g, float *L, float *R, int n) {
     const float *p = g->p;
     float sr = (float)g->sr;
     float rate = clampf(p[P_MOD_RATE], 0.5f, 40.0f);
     int S_t = (int)clampf(sr / rate, 512.0f, (float)(GSIZE / 2 - 64));
-    float chance = clampf(p[P_MOD_DEPTH], 0, 1), color = clampf(p[P_MOD_COLOR], 0, 1), mix_t = clampf(p[P_MOD_MIX], 0, 1);
+    float chance = clampf(p[P_MOD_DEPTH], 0, 1), inten = clampf(p[P_MOD_COLOR], 0, 1), mix_t = clampf(p[P_MOD_MIX], 0, 1);
+    int mask = (int)clampf(p[P_GL_EVENTS], 0, (float)((1 << (GL_COUNT - 1)) - 1));
+    int trig = (int)clampf(p[P_GL_TRIG], 0, 2);
     float ramp = 1.0f - expf(-1.0f / (0.02f * sr));
     const int FADE = (int)(0.004f * sr), SEAM = (int)(0.0025f * sr);   /* 4 ms in/out, 2.5 ms at repeat seams */
+    const float af = 1.0f - expf(-1.0f / (0.001f * sr)), rf = 1.0f - expf(-1.0f / (0.02f * sr));
+    const float sf = 1.0f - expf(-1.0f / (0.08f * sr));
     float mix = g->mod_mix_s;
     unsigned w = g->gw;
     for (int i = 0; i < n; i++) {
         mix += (mix_t - mix) * ramp;
         float xl = L[i], xr = R[i];
         g->gl[w & GMASK] = xl; g->gr[w & GMASK] = xr;
-        if (g->gcnt <= 0) {                                      /* slice boundary: roll the dice */
+        if (g->gfill < GSIZE) g->gfill++;
+        /* note attacks: a fast and a slow envelope; a jump of the fast one well above the slow one */
+        int onset = 0;
+        if (trig != TRIG_CLOCK) {
+            float a = 0.5f * (fabsf(xl) + fabsf(xr));
+            g->gen_f += (a - g->gen_f) * (a > g->gen_f ? af : rf);
+            g->gen_s += (a - g->gen_s) * sf;
+            if (g->gcool > 0) g->gcool--;
+            else if (g->gen_f > 0.01f && g->gen_f > 2.5f * g->gen_s + 1e-4f) { onset = 1; g->gcool = (int)(0.08f * sr); }
+        }
+        if (g->gcnt <= 0) {                                      /* slice boundary */
             g->gS = S_t;
             g->gcnt = S_t;
             g->gev = GL_NONE;
-            if (rnd01(&g->rnd) < chance) {
-                int opts[5], k = 0;
-                opts[k++] = GL_REPEAT;
-                if (color > 0.2f) opts[k++] = GL_REVERSE;
-                if (color > 0.45f) opts[k++] = GL_OCTAVE;
-                if (color > 0.65f) opts[k++] = GL_STOP;
-                if (color > 0.85f) opts[k++] = GL_DROP;
-                g->gev = opts[xrand(&g->rnd) % k];
-                g->glitch_count++;
-                int div = 1 << (xrand(&g->rnd) % 3);             /* repeats: whole, half or quarter slice */
-                g->gsub = g->gev == GL_REPEAT ? S_t / div : S_t;
-                g->gstart = (int)w;
-                g->grp = 0;
+            if (trig != TRIG_ATTACK && rnd01(&g->rnd) < chance) {
+                int ev = gl_pick(g, mask);
+                if (ev != GL_NONE) gl_start(g, ev, S_t, w, 0, inten);
             }
         }
+        if (onset && g->gev == GL_NONE && g->gpend <= 0 && rnd01(&g->rnd) < chance) {
+            g->gpend_ev = gl_pick(g, mask);
+            g->gpend = g->gpend_ev != GL_NONE ? (S_t / 4 > 512 ? S_t / 4 : 512) : 0;   /* let the attack in first */
+        }
+        if (g->gpend > 0 && --g->gpend == 0 && g->gev == GL_NONE)
+            gl_start(g, g->gpend_ev, S_t, w, S_t / 4 > 512 ? S_t / 4 : 512, inten);
         int pos = g->gS - g->gcnt;
         float yl = xl, yr = xr, win = 1.0f;
         unsigned idx;
@@ -717,6 +1049,164 @@ static void glitch_block(Eng *g, float *L, float *R, int n) {
             win = edge((int)(v * 4.0f * SEAM), SEAM, SEAM);
             break; }
         case GL_DROP: yl = yr = 0; break;
+        case GL_SHUFFLE:
+            idx = (unsigned)(g->gstart - g->gsh_off + (g->gsh_rev ? g->gS - 1 - pos : pos));
+            yl = g->gl[idx & GMASK]; yr = g->gr[idx & GMASK];
+            break;
+        case GL_RAT_UP: case GL_RAT_DOWN: {
+            int len = (int)g->gseg_len;
+            if (g->gseg_pos >= len) {                            /* next repeat: shorter (up) or longer (down) */
+                float r = 0.80f - 0.25f * inten;
+                g->gseg_len = g->gev == GL_RAT_UP ? fmaxf(240.0f, g->gseg_len * r) : fminf((float)g->gsub, g->gseg_len / r);
+                g->gseg_pos = 0;
+                len = (int)g->gseg_len;
+            }
+            idx = (unsigned)(g->gseg_base + g->gseg_pos);
+            yl = g->gl[idx & GMASK]; yr = g->gr[idx & GMASK];
+            int sm = len / 4 < SEAM ? len / 4 : SEAM;
+            win = edge(g->gseg_pos, len - g->gseg_pos, sm > 8 ? sm : 8);
+            g->gseg_pos++;
+            break; }
+        case GL_PACKET: {
+            if (g->gpk_pos >= g->gpk_len) {                      /* next packet: arrives, is lost, or repeats */
+                if (g->gpk_mode == 0 && g->gpk_len > 0) { g->gpk_last = (int)w - g->gpk_len; g->gpk_last_len = g->gpk_len; }
+                g->gpk_len = (int)((0.008f + 0.032f * rnd01(&g->rnd)) * sr);
+                g->gpk_pos = 0;
+                float lost = 0.35f + 0.45f * inten;
+                g->gpk_mode = rnd01(&g->rnd) < lost ? (rnd01(&g->rnd) < 0.5f ? 1 : 2) : 0;
+            }
+            int m = (int)(0.001f * sr);
+            float sl = xl, sr2 = xr;                             /* what this packet plays */
+            if (g->gpk_mode == 1) { sl = sr2 = 0; }
+            else if (g->gpk_mode == 2) {                         /* hold: the last packet that arrived, again */
+                int ll = g->gpk_last_len > 2 * m ? g->gpk_last_len : 2 * m, q = g->gpk_pos % ll;
+                float lw = edge(q, ll - q, m);                   /* tiny dip where the held packet loops */
+                idx = (unsigned)(g->gpk_last + q);
+                sl = g->gl[idx & GMASK] * lw; sr2 = g->gr[idx & GMASK] * lw;
+            }
+            float pw = edge(g->gpk_pos, g->gpk_len - g->gpk_pos, m);   /* every packet fades from / to live */
+            yl = xl + (sl - xl) * pw; yr = xr + (sr2 - xr) * pw;
+            g->gpk_pos++;
+            break; }
+        case GL_CRUSH: {
+            if (--g->gcr_jit <= 0) {                             /* the rate and the bits jump around */
+                g->gcr_jit = (int)((0.01f + 0.02f * rnd01(&g->rnd)) * sr);
+                g->gcr_hold = 2 + (int)(rnd01(&g->rnd) * (2.0f + 30.0f * inten));
+                float bits = 12.0f - rnd01(&g->rnd) * (4.0f + 6.0f * inten);
+                g->gcr_q = exp2f(fmaxf(3.0f, bits));
+            }
+            if (--g->gcr_cnt <= 0) {
+                g->gcr_cnt = g->gcr_hold;
+                g->gcr_l = roundf(xl * g->gcr_q) / g->gcr_q;
+                g->gcr_r = roundf(xr * g->gcr_q) / g->gcr_q;
+            }
+            yl = g->gcr_l; yr = g->gcr_r;
+            break; }
+        case GL_COMB: {
+            unsigned cw = (unsigned)pos;
+            unsigned rd = (cw + COMB_N - (unsigned)g->gcd) % COMB_N, wr = cw % COMB_N;
+            float cl = xl + g->gcfb * g->gcomb[0][rd], cr = xr + g->gcfb * g->gcomb[1][rd];
+            cl = clampf(cl, -4.0f, 4.0f); cr = clampf(cr, -4.0f, 4.0f);
+            g->gcomb[0][wr] = cl; g->gcomb[1][wr] = cr;
+            float k = (1.0f - g->gcfb) * 1.5f;
+            yl = cl * k; yr = cr * k;
+            break; }
+        case GL_MOSAIC: {
+            float sl = 0, sr2 = 0;
+            int sm0 = SEAM;
+            for (int k = 0; k < g->gmo_n; k++) {
+                int len = g->gmo_len[k];
+                float ps = g->gmo_pos[k];
+                int i0 = (int)ps; float f = ps - (float)i0;
+                unsigned a = (unsigned)(g->gmo_base[k] + i0), b = a + 1;
+                float m = 0.5f * (g->gl[a & GMASK] + g->gr[a & GMASK]);
+                m += (0.5f * (g->gl[b & GMASK] + g->gr[b & GMASK]) - m) * f;
+                int sm = len / 4 < sm0 ? len / 4 : sm0;
+                m *= edge(i0, len - 1 - i0, sm > 8 ? sm : 8);
+                sl += m * g->gmo_pl[k]; sr2 += m * g->gmo_pr[k];
+                ps += g->gmo_spd[k];
+                if (ps >= (float)(len - 1)) ps -= (float)(len - 1);
+                else if (ps < 0.0f) ps += (float)(len - 1);
+                g->gmo_pos[k] = ps;
+            }
+            if (g->gmo_n) { yl = sl * g->gmo_gain; yr = sr2 * g->gmo_gain; }
+            break; }
+        case GL_GRAIN: {
+            if (--g->ggr_next <= 0) {                            /* a new grain from somewhere in the last second */
+                int k = 0;
+                while (k < GR_N && g->ggr_len[k] > 0) k++;
+                int len = (int)((0.02f + 0.08f * rnd01(&g->rnd)) * sr);
+                if (k < GR_N && g->gfill > 3 * len + 256) {             /* only sound that was really recorded */
+                    float lim = 0.5f + 5.5f * inten;               /* the pitch wanders, up to 6 semitones */
+                    g->ggr_drift = clampf(g->ggr_drift + (rnd01(&g->rnd) * 2.0f - 1.0f) * (0.3f + inten), -lim, lim);
+                    float ratio = exp2f((g->ggr_drift + (rnd01(&g->rnd) - 0.5f) * 0.6f * inten) / 12.0f);
+                    int range = (int)((0.5f + 1.0f * inten) * sr);
+                    int room = g->gfill - (int)((float)len * (ratio + 1.0f)) - 128;
+                    if (range > room) range = room;
+                    int off = (int)((float)len * ratio) + 64 + (range > 0 ? (int)(rnd01(&g->rnd) * (float)range) : 0);
+                    float pan = (rnd01(&g->rnd) * 2.0f - 1.0f) * (0.3f + 0.7f * inten);
+                    g->ggr_len[k] = len; g->ggr_age[k] = 0;
+                    g->ggr_base[k] = (int)w - off; g->ggr_pos[k] = 0.0f; g->ggr_inc[k] = ratio;
+                    g->ggr_pl[k] = sqrtf(0.5f * (1.0f - pan)); g->ggr_pr[k] = sqrtf(0.5f * (1.0f + pan));
+                }
+                g->ggr_next = (int)((0.06f * sr / (float)g->ggr_n) * (0.5f + rnd01(&g->rnd)));
+                if (g->ggr_next < 16) g->ggr_next = 16;
+            }
+            float sl = 0, sr2 = 0;
+            for (int k = 0; k < GR_N; k++) {
+                int len = g->ggr_len[k];
+                if (len <= 0) continue;
+                float ps = g->ggr_pos[k];
+                int j = (int)ps; float f = ps - (float)j;
+                unsigned i0 = (unsigned)(g->ggr_base[k] + j);
+                float a = g->gl[i0 & GMASK], b = g->gr[i0 & GMASK];
+                float vl = a + (g->gl[(i0 + 1) & GMASK] - a) * f, vr = b + (g->gr[(i0 + 1) & GMASK] - b) * f;
+                float x = (float)g->ggr_age[k] / (float)len, wn = 4.0f * x * (1.0f - x);
+                wn *= wn;                                        /* smooth bell, 0 at both ends */
+                float m = 0.5f * (vl + vr) * wn;
+                sl += m * g->ggr_pl[k]; sr2 += m * g->ggr_pr[k];
+                g->ggr_pos[k] = ps + g->ggr_inc[k];
+                if (++g->ggr_age[k] >= len) g->ggr_len[k] = 0;
+            }
+            yl = sl * g->ggr_gain * 1.2f; yr = sr2 * g->ggr_gain * 1.2f;
+            break; }
+        case GL_BITFLIP: {
+            float a = 0.5f * (fabsf(xl) + fabsf(xr));
+            g->gbf_env += (a - g->gbf_env) * (a > g->gbf_env ? 0.01f : 0.0005f);
+            if (--g->gbf_hold <= 0) {                            /* new bits go bad every 5-40 ms */
+                g->gbf_hold = (int)((0.005f + 0.035f * rnd01(&g->rnd)) * sr);
+                int hi = 7 + (int)(5.0f * inten), m = 0;           /* only the low bits: at most bit 12 */
+                float pb = 0.3f + 0.3f * inten;
+                for (int b = 4; b <= hi; b++) if (rnd01(&g->rnd) < pb) m |= 1 << b;
+                g->gbf_old = g->gbf_new; g->gbf_new = m; g->gbf_t = 0;
+            }
+            int ft = (int)(0.001f * sr);
+            float t = g->gbf_t < ft ? (float)g->gbf_t / (float)ft : 1.0f;   /* 1 ms from the old bits to the new */
+            g->gbf_t++;
+            int il = (int)lrintf(clampf(xl, -1, 1) * 32767.0f), ir = (int)lrintf(clampf(xr, -1, 1) * 32767.0f);
+            float el = ((float)(il ^ g->gbf_old) + ((float)(il ^ g->gbf_new) - (float)(il ^ g->gbf_old)) * t) / 32767.0f - xl;
+            float er = ((float)(ir ^ g->gbf_old) + ((float)(ir ^ g->gbf_new) - (float)(ir ^ g->gbf_old)) * t) / 32767.0f - xr;
+            float gate = fminf(1.0f, g->gbf_env * 4.0f);         /* silence stays silent */
+            yl = xl + el * gate; yr = xr + er * gate;
+            break; }
+        case GL_SFREEZE: case GL_SBLUR: {
+            if (--g->sp_hc == SP_H / 2 && g->gev == GL_SBLUR) sp_analyse(g, w, g->sp_nl, g->sp_nr, g->sp_pl, g->sp_pr);
+            if (g->sp_hc <= 0) { g->sp_hc = SP_H; sp_frame(g, g->gev, 0); g->sp_nf++; }
+            int o = g->sp_op;
+            yl = clampf(g->sp_ola[0][o], -4.0f, 4.0f); yr = clampf(g->sp_ola[1][o], -4.0f, 4.0f);
+            if (g->sp_nf > 0 && g->sp_t < SP_N) {                /* still filling in: add the live sound that is missing */
+                float fill = 0;
+                for (int m = 0; m < g->sp_nf && m < 4; m++) {
+                    int q = g->sp_t - m * SP_H;
+                    if (q >= 0 && q < SP_N) fill += g->sp_win[q] * g->sp_win[q];
+                }
+                fill = fminf(1.0f, fill / 1.5f);
+                yl += xl * (1.0f - fill); yr += xr * (1.0f - fill);
+                g->sp_t++;
+            } else if (g->sp_nf == 0) { yl = xl; yr = xr; }
+            g->sp_ola[0][o] = 0; g->sp_ola[1][o] = 0;
+            g->sp_op = (o + 1) & (2 * SP_N - 1);
+            break; }
         default: break;
         }
         /* the event fades in from the live sound and back out to it, and is always fully out
@@ -737,28 +1227,29 @@ static const float DUAL_RATIO[8] = {1.0f, 0.875f, 0.75f, 0.6667f, 0.5f, 0.375f, 
 
 static void delay_block(Eng *g, float *L, float *R, int n, int wet_only, int type, int mode) {
     const float *p = g->p;
+    Dly *D = g->D;
     float sr = (float)g->sr;
-    if (type == DLY_OFF) { g->dly_prev = 0; return; }
-    if (g->dly_prev != type) {                                   /* switched on or another type (while silent): clean line */
-        memset(g->dl, 0, DSIZE * sizeof(float)); memset(g->dr, 0, DSIZE * sizeof(float));
-        for (int c = 0; c < 2; c++) for (int k = 0; k < 3; k++) line_clear(&g->dif[c][k]);
-        bq_reset(&g->lp); bq_reset(&g->hp);                      /* filters must not remember the old echoes */
-        g->tone_z[0] = g->tone_z[1] = 0;
-        memset(g->dps, 0, sizeof(g->dps));
-        g->dcur[0] = g->dcur[1] = -1; g->rc = 0;
+    if (type == DLY_OFF) { D->dly_prev = 0; return; }
+    if (D->dly_prev != type) {                                   /* switched on or another type (while silent): clean line */
+        memset(D->dl, 0, DSIZE * sizeof(float)); memset(D->dr, 0, DSIZE * sizeof(float));
+        for (int c = 0; c < 2; c++) for (int k = 0; k < 3; k++) line_clear(&D->dif[c][k]);
+        bq_reset(&D->lp); bq_reset(&D->hp);                      /* filters must not remember the old echoes */
+        D->tone_z[0] = D->tone_z[1] = 0;
+        memset(D->dps, 0, sizeof(D->dps));
+        D->dcur[0] = D->dcur[1] = -1; D->rc = 0;
     }
-    g->dly_prev = type;
+    D->dly_prev = type;
     float hc = p[P_DLY_HICUT], lc = p[P_DLY_LOCUT];
-    g->lp.on = hc < 19000.0f;
-    g->hp.on = lc > 21.0f;
-    if (g->lp.on) bq_design(&g->lp, BQ_LP, hc, 0.7071f, 0, sr);
-    if (g->hp.on) bq_design(&g->hp, BQ_HP, lc, 0.7071f, 0, sr);
+    D->lp.on = hc < 19000.0f;
+    D->hp.on = lc > 21.0f;
+    if (D->lp.on) bq_design(&D->lp, BQ_LP, hc, 0.7071f, 0, sr);
+    if (D->hp.on) bq_design(&D->hp, BQ_HP, lc, 0.7071f, 0, sr);
     float color = clampf(p[P_DLY_COLOR], 0, 1);
     float t = clampf(p[P_DLY_TIME] * sr, 8.0f, (float)(DSIZE - 600));
     float tgt[2] = {t, t};
     if (type == DLY_DUAL) tgt[1] = fmaxf(8.0f, t * DUAL_RATIO[(int)clampf(color * 7.99f, 0, 7)]);
     if (type == DLY_REVERSE) tgt[0] = tgt[1] = fminf(t, (float)(DSIZE / 2 - 1200));
-    if (g->dcur[0] < 0) { g->dcur[0] = tgt[0]; g->dcur[1] = tgt[1]; }
+    if (D->dcur[0] < 0) { D->dcur[0] = tgt[0]; D->dcur[1] = tgt[1]; }
     float glide = 1.0f - expf(-1.0f / (0.07f * sr));        /* ~70 ms time constant */
     float fb = clampf(p[P_DLY_FB], 0.0f, 1.0f);
     if (type == DLY_DUAL) mode = MODE_STEREO;
@@ -782,12 +1273,12 @@ static void delay_block(Eng *g, float *L, float *R, int n, int wet_only, int typ
     float shim = type == DLY_SHIMMER ? color : 0.0f;
     float win = 2048.0f;
 
-    float *bl = g->dl, *br = g->dr;
-    unsigned w = g->dw, dfw = g->difw;
-    float dry_s = g->dry_s, wet_s = g->wet_s, mdepth = g->mdepth, d0 = g->dcur[0], d1 = g->dcur[1];
-    float tz0 = g->tone_z[0], tz1 = g->tone_z[1], rc = g->rc;
-    double mph = g->mph, fph = g->flut, wph = g->wow;
-    Biquad *lp = &g->lp, *hp = &g->hp;
+    float *bl = D->dl, *br = D->dr;
+    unsigned w = D->dw, dfw = D->difw;
+    float dry_s = D->dry_s, wet_s = D->wet_s, mdepth = D->mdepth, d0 = D->dcur[0], d1 = D->dcur[1];
+    float tz0 = D->tone_z[0], tz1 = D->tone_z[1], rc = D->rc;
+    double mph = D->mph, fph = D->flut, wph = D->wow;
+    Biquad *lp = &D->lp, *hp = &D->hp;
     float T = tgt[0];
     for (int i = 0; i < n; i++) {
         float frz = g->FRZ[i];
@@ -831,12 +1322,12 @@ static void delay_block(Eng *g, float *L, float *R, int n, int wet_only, int typ
         if (lp->on) { float a = bq_run(lp, 0, yl), b = bq_run(lp, 1, yr); yl = a + (yl - a) * frz; yr = b + (yr - b) * frz; }
         if (hp->on) { float a = bq_run(hp, 0, yl), b = bq_run(hp, 1, yr); yl = a + (yl - a) * frz; yr = b + (yr - b) * frz; }
         if (dg > 0.01f) {                                     /* diffusion inside the loop: each repeat gets softer */
-            for (int k = 0; k < 3; k++) { yl = ap(&g->dif[0][k], dfw, yl, dg); yr = ap(&g->dif[1][k], dfw, yr, dg); }
+            for (int k = 0; k < 3; k++) { yl = ap(&D->dif[0][k], dfw, yl, dg); yr = ap(&D->dif[1][k], dfw, yr, dg); }
             dfw++;
         }
         if (shim > 0.01f) {                                   /* shimmer: the repeats climb an octave each time */
             float sh = shim * keep;
-            float pl = ps_run(&g->dps[0], yl, 2.0f, win), pr = ps_run(&g->dps[1], yr, 2.0f, win);
+            float pl = ps_run(&D->dps[0], yl, 2.0f, win), pr = ps_run(&D->dps[1], yr, 2.0f, win);
             yl += (pl - yl) * sh; yr += (pr - yr) * sh;
         }
         float xl = L[i], xr = R[i];
@@ -861,9 +1352,9 @@ static void delay_block(Eng *g, float *L, float *R, int n, int wet_only, int typ
         L[i] = dry_s * xl + wet_s * (mid + side);
         R[i] = dry_s * xr + wet_s * (mid - side);
     }
-    g->dw = w; g->difw = dfw; g->dry_s = dry_s; g->wet_s = wet_s; g->mdepth = mdepth; g->dcur[0] = d0; g->dcur[1] = d1;
-    g->mph = mph; g->flut = fph; g->wow = wph; g->rc = rc;
-    g->tone_z[0] = tz0; g->tone_z[1] = tz1;
+    D->dw = w; D->difw = dfw; D->dry_s = dry_s; D->wet_s = wet_s; D->mdepth = mdepth; D->dcur[0] = d0; D->dcur[1] = d1;
+    D->mph = mph; D->flut = fph; D->wow = wph; D->rc = rc;
+    D->tone_z[0] = tz0; D->tone_z[1] = tz1;
 }
 
 /* ---------------------------------------------------------------- reverb (Dattorro plate topology, extended) */
@@ -906,11 +1397,12 @@ static void rv_size(Reverb *r, int type, int sr) {
 
 static void reverb_block(Eng *g, float *L, float *R, int n, int wet_only, int type) {
     const float *p = g->p;
-    Reverb *r = &g->rv;
+    RevI *RI = g->RI;
+    Reverb *r = &RI->rv;
     float sr = (float)g->sr;
-    if (type == REV_OFF) { g->rev_prev = 0; return; }
-    if (g->rev_prev == 0 || type != r->type) { rv_size(r, type, g->sr); rv_clear(r); r->precur = -1; r->tcomp = 0; }
-    g->rev_prev = type;
+    if (type == REV_OFF) { RI->rev_prev = 0; return; }
+    if (RI->rev_prev == 0 || type != r->type) { rv_size(r, type, g->sr); rv_clear(r); r->precur = -1; r->tcomp = 0; }
+    RI->rev_prev = type;
     float decay0 = 0.2f + 0.795f * clampf(p[P_REV_DECAY], 0, 1);
     float damp0 = 0.05f + 0.8f * clampf(p[P_REV_DAMP], 0, 1);
     float lc = p[P_REV_LOCUT];
@@ -943,9 +1435,13 @@ static void reverb_block(Eng *g, float *L, float *R, int n, int wet_only, int ty
     Line *t = r->tank;
     int l0 = t[0].len, l4 = t[4].len;
     unsigned w = r->w;
-    float dry_s = g->rdry_s, wet_s = g->rwet_s, lastL = r->lastL, lastR = r->lastR, bw = r->bw;
+    float dry_s = RI->rdry_s, wet_s = RI->rwet_s, lastL = r->lastL, lastR = r->lastR, bw = r->bw;
     float lp0 = r->lp[0], lp1 = r->lp[1], hp0 = r->hp[0], hp1 = r->hp[1], precur = r->precur;
     float shz = r->shim_hp, slz = r->shim_lp;
+    float semi = p[P_REV_SHIFT];
+    if (semi == 0.0f) semi = 12.0f;                               /* 0: not set, an octave up as before 1.8 */
+    float shr = powf(2.0f, clampf(semi, -24.0f, 24.0f) / 12.0f);
+    if (semi < 0) shp = op_coef(80.0f, sr);                       /* going down: keep the low notes */
     double lph = r->lph;
     for (int i = 0; i < n; i++) {
         float frz = g->FRZ[i], keep = 1.0f - frz;
@@ -971,7 +1467,7 @@ static void reverb_block(Eng *g, float *L, float *R, int n, int wet_only, int ty
         r->tcomp += (tcomp_t - r->tcomp) * 0.0005f;
         x *= r->tcomp;
         if (shim > 0.01f) {                                     /* the tail, an octave up, back into the tank */
-            float y = ps_run(&r->ps, 0.5f * (lastL + lastR), 2.0f, 2400.0f);
+            float y = ps_run(&r->ps, 0.5f * (lastL + lastR), shr, 2400.0f);
             shz += shp * (y - shz); y -= shz;
             slz += slp * (y - slz);
             x += slz * shim * 0.55f * keep;
@@ -1006,7 +1502,7 @@ static void reverb_block(Eng *g, float *L, float *R, int n, int wet_only, int ty
     }
     r->w = w; r->lastL = lastL; r->lastR = lastR; r->bw = bw; r->lp[0] = lp0; r->lp[1] = lp1; r->hp[0] = hp0; r->hp[1] = hp1;
     r->precur = precur; r->shim_hp = shz; r->shim_lp = slz;
-    r->lph = lph; g->rdry_s = dry_s; g->rwet_s = wet_s;
+    r->lph = lph; RI->rdry_s = dry_s; RI->rwet_s = wet_s;
 }
 
 /* ---------------------------------------------------------------- chain */
@@ -1015,22 +1511,28 @@ API Eng *eng_create(int sr, int block) {
     if (!g) return NULL;
     if (block > MAXBLOCK) block = MAXBLOCK;
     g->sr = sr; g->block = block;
-    g->dl = (float *)calloc(DSIZE, sizeof(float));
-    g->dr = (float *)calloc(DSIZE, sizeof(float));
+    for (int k = 0; k < 2; k++) {
+        Dly *D = &g->dx[k];
+        D->dl = (float *)calloc(DSIZE, sizeof(float));
+        D->dr = (float *)calloc(DSIZE, sizeof(float));
+        for (int c = 0; c < 2; c++) for (int j = 0; j < 3; j++) line_alloc(&D->dif[c][j], (int)(DIF_MS[c][j] * 0.001f * sr));
+        rv_alloc(&g->rx[k].rv, sr);
+        D->dcur[0] = D->dcur[1] = -1; D->dry_s = 1; D->wet_s = 0.6f; g->rx[k].rdry_s = 1;
+        D->lp.key[0] = D->hp.key[0] = -1;
+    }
+    g->D = &g->dx[0]; g->RI = &g->rx[0];
     g->cl = (float *)calloc(CSIZE, sizeof(float));
     g->cr = (float *)calloc(CSIZE, sizeof(float));
     g->gl = (float *)calloc(GSIZE, sizeof(float));
     g->gr = (float *)calloc(GSIZE, sizeof(float));
     g->rb = (float *)calloc(RB * 2, sizeof(float));
-    for (int c = 0; c < 2; c++) for (int k = 0; k < 3; k++) line_alloc(&g->dif[c][k], (int)(DIF_MS[c][k] * 0.001f * sr));
-    rv_alloc(&g->rv, sr);
     g->p[P_ON] = 1; g->p[P_INGAIN] = 1; g->p[P_OUTGAIN] = 1; g->p[P_TRAILS] = 1; g->p[P_BALANCE] = 0.5f; g->p[P_WIDTH_OUT] = 1;
     g->p[P_CMP_THR] = -20; g->p[P_CMP_RATIO] = 4; g->p[P_CMP_ATK] = 0.01f; g->p[P_CMP_REL] = 0.2f; g->p[P_CMP_MIX] = 1;
     g->p[P_CMP_SWELL] = 0.5f; g->p[P_AMP_BASS] = g->p[P_AMP_MID] = g->p[P_AMP_TREBLE] = 0.5f; g->p[P_AMP_LEVEL] = 1;
     g->p[P_DLY_TIME] = 0.375f; g->p[P_DLY_FB] = 0.4f; g->p[P_DLY_MIX] = 0.3f; g->p[P_DLY_WIDTH] = 1;
     g->p[P_DLY_HICUT] = 8000; g->p[P_DLY_LOCUT] = 80; g->p[P_DLY_MODRATE] = 0.5f; g->p[P_DLY_TYPE] = DLY_DIGITAL;
     g->p[P_REV_LOCUT] = 20; g->p[P_MOD_RATE] = 1;
-    g->dcur[0] = g->dcur[1] = -1; g->on_s = 1; g->in_s = 1; g->out_s = 1; g->dry_s = 1; g->wet_s = 0.6f; g->rdry_s = 1;
+    g->on_s = 1; g->in_s = 1; g->out_s = 1;
     g->pdry_s = 1; g->bal_a_s = g->bal_b_s = 1; g->width_s = 1; g->cmp_swell_g = 1; g->cmp_mix_s = 1;
     g->rnd = 0x9E3779B9u;
     g->cfade = g->cfade_t = 1.0f;
@@ -1040,9 +1542,13 @@ API Eng *eng_create(int sr, int block) {
     memcpy(g->pu, g->p, sizeof(g->pu));
     g->mute_s = 1.0f;
     for (int c = 0; c < 2; c++) { bq_design(&g->tun_lp[c], BQ_LP, 4000.0f, 0.7071f, 0, (float)sr); }
-    g->lp.key[0] = g->hp.key[0] = g->amp_pre.key[0] = g->amp_bass.key[0] = g->amp_mid.key[0] = g->amp_treb.key[0] = -1;
+    g->amp_pre.key[0] = g->amp_bass.key[0] = g->amp_mid.key[0] = g->amp_treb.key[0] = -1;
     pthread_mutex_init(&g->lock, NULL);
     pthread_mutex_init(&g->nx_lock, NULL);
+    pthread_mutex_init(&g->ir_lock, NULL);
+    ir_init(g);
+    g->ord_cur = -1;
+    for (int k = 0; k < 6; k++) g->eq[k].key[0] = -1;
     return g;
 }
 
@@ -1099,28 +1605,32 @@ API int eng_tuner_read(Eng *g, float *out, int n) {
 }
 
 static void clear_tails(Eng *g) {
-    memset(&g->sp_dly, 0, sizeof(g->sp_dly)); memset(&g->sp_rev, 0, sizeof(g->sp_rev));
-    g->dly_prev = 0; g->rev_prev = 0;
-    memset(g->dl, 0, DSIZE * sizeof(float));
-    memset(g->dr, 0, DSIZE * sizeof(float));
+    memset(g->sp_dly, 0, sizeof(g->sp_dly)); memset(g->sp_rev, 0, sizeof(g->sp_rev));
+    for (int k = 0; k < 2; k++) {
+        Dly *D = &g->dx[k];
+        D->dly_prev = 0; g->rx[k].rev_prev = 0;
+        memset(D->dl, 0, DSIZE * sizeof(float));
+        memset(D->dr, 0, DSIZE * sizeof(float));
+        for (int c = 0; c < 2; c++) for (int j = 0; j < 3; j++) line_clear(&D->dif[c][j]);
+        memset(D->dps, 0, sizeof(D->dps));
+        rv_clear(&g->rx[k].rv);
+    }
     memset(g->cl, 0, CSIZE * sizeof(float));
     memset(g->cr, 0, CSIZE * sizeof(float));
-    for (int c = 0; c < 2; c++) for (int k = 0; k < 3; k++) line_clear(&g->dif[c][k]);
-    memset(g->dps, 0, sizeof(g->dps));
-    rv_clear(&g->rv);
 }
 
 static void reset_states(Eng *g) {
     clear_tails(g);
-    Biquad *bs[] = {&g->lp, &g->hp, &g->amp_pre, &g->amp_bass, &g->amp_mid, &g->amp_treb, &g->cab[0], &g->cab[1], &g->cab[2], &g->cab[3]};
+    Biquad *bs[] = {&g->dx[0].lp, &g->dx[0].hp, &g->dx[1].lp, &g->dx[1].hp, &g->amp_pre, &g->amp_bass, &g->amp_mid, &g->amp_treb, &g->cab[0], &g->cab[1], &g->cab[2], &g->cab[3],
+                    &g->eq[0], &g->eq[1], &g->eq[2], &g->eq[3], &g->eq[4], &g->eq[5]};
     for (unsigned k = 0; k < sizeof(bs) / sizeof(bs[0]); k++) bq_reset(bs[k]);
     memset(g->ph_x, 0, sizeof(g->ph_x)); memset(g->ph_y, 0, sizeof(g->ph_y));
-    g->ph_fb[0] = g->ph_fb[1] = g->fl_fb[0] = g->fl_fb[1] = 0; g->tone_z[0] = g->tone_z[1] = 0;
+    g->ph_fb[0] = g->ph_fb[1] = g->fl_fb[0] = g->fl_fb[1] = 0;
+    for (int k = 0; k < 2; k++) { g->dx[k].tone_z[0] = g->dx[k].tone_z[1] = 0; g->dx[k].dcur[0] = g->dx[k].dcur[1] = -1; }
     memset(g->amp_hp, 0, sizeof(g->amp_hp)); memset(g->amp_lp1, 0, sizeof(g->amp_lp1));
     memset(g->amp_hp2, 0, sizeof(g->amp_hp2)); memset(g->amp_dc, 0, sizeof(g->amp_dc));
     g->cmp_gr = g->cmp_env = g->cmp_rms = 0;
     memset(g->gl, 0, GSIZE * sizeof(float)); memset(g->gr, 0, GSIZE * sizeof(float));
-    g->dcur[0] = g->dcur[1] = -1;
 }
 
 API void eng_clear(Eng *g) {
@@ -1189,7 +1699,8 @@ static void spill_block(Eng *g, Spill *s, int target, float *L, float *R, int n,
     float tg = s->tg, tstep = 1.0f / g->sr;
     for (int i = 0; i < n; i++) {
         float gi = g->XI[i], gx = g->XG[i];
-        if (spilling && s->tail_n > 20 * g->sr) { tg -= tstep; if (tg < 0) tg = 0; }
+        if (spilling && s->kill) { tg -= 50.0f * tstep; if (tg < 0) tg = 0; }          /* 20 ms: make room */
+        else if (spilling && s->tail_n > 20 * g->sr) { tg -= tstep; if (tg < 0) tg = 0; }
         float dl = wet_only ? 0.0f : g->TL[i], dr = wet_only ? 0.0f : g->TR[i];
         float yl = (wet_only ? 0.0f : g->TL[i] * (1.0f - gi)) + L[i], yr = (wet_only ? 0.0f : g->TR[i] * (1.0f - gi)) + R[i];
         L[i] = dl + (yl - dl) * gx * tg;
@@ -1200,13 +1711,43 @@ static void spill_block(Eng *g, Spill *s, int target, float *L, float *R, int n,
         s->tail_n += n;
         if (pin <= 0) { if (pk < 3.2e-5f) s->quiet += n; else s->quiet = 0; }
         if ((pin <= 0 && s->quiet > hold) || tg <= 0) {       /* the tail is over: really off */
-            s->xf.cur = 0; s->xf.pos = 0; s->quiet = 0; s->tail_n = 0; s->tg = 1;
-            if (is_rev) g->rev_prev = 0; else g->dly_prev = 0;
+            s->xf.cur = 0; s->xf.pos = 0; s->quiet = 0; s->tail_n = 0; s->tg = 1; s->kill = 0;
+            if (is_rev) g->RI->rev_prev = 0; else g->D->dly_prev = 0;
         }
     } else { s->quiet = 0; s->tail_n = 0; s->tg = 1; }
 }
 
 static inline float dry_of(float mix) { return mix < 0.5f ? 1.0f : 2.0f * (1.0f - mix); }
+
+/* 1.8.0: delay or reverb with two instances. A new type (or delay mode) starts at once on the free instance,
+ * while the old one closes its input and rings out (spillover). If the free one is still ringing from an
+ * earlier change, it fades out in 20 ms first (the old type keeps playing meanwhile). */
+static void spill_pair(Eng *g, int is_rev, int target, float *L, float *R, int n, int wet_only,
+                       float in_ms, float x_ms, int hold, const float *gate) {
+    Spill *S = is_rev ? g->sp_rev : g->sp_dly;
+    int *ap = is_rev ? &g->rev_a : &g->dly_a;
+    int A = *ap, O = 1 - A;
+    int cur = S[A].xf.cur;
+    if (target != 0 && cur != 0 && target != cur) {
+        if (S[O].xf.cur == 0) {                         /* hand over: A rings out, O starts the new type */
+            *ap = O; int t = A; A = O; O = t;
+        } else {
+            S[O].kill = 1;
+            target = cur;                               /* wait for O to be free */
+        }
+    }
+    float IL[MAXBLOCK], IR[MAXBLOCK];
+    int other = S[O].xf.cur != 0;
+    if (other) { memcpy(IL, L, n * 4); memcpy(IR, R, n * 4); }
+    if (is_rev) g->RI = &g->rx[A]; else g->D = &g->dx[A];
+    spill_block(g, &S[A], target, L, R, n, wet_only, is_rev, in_ms, x_ms, hold, gate);
+    if (other) {                                        /* the old one: wet only, its input closing */
+        if (is_rev) g->RI = &g->rx[O]; else g->D = &g->dx[O];
+        spill_block(g, &S[O], 0, IL, IR, n, 1, is_rev, in_ms, x_ms, hold, gate);
+        for (int i = 0; i < n; i++) { L[i] += IL[i]; R[i] += IR[i]; }
+        if (is_rev) g->RI = &g->rx[A]; else g->D = &g->dx[A];
+    }
+}
 
 /* PLAY gestures on the settings of the target effect. x > 0 = right, x < 0 = left; all moves stay in range. */
 static void perf_apply(Eng *g) {
@@ -1279,6 +1820,40 @@ static void perf_filter(Eng *g, float *L, float *R, int n, float y0, float y1) {
         L[i] += (l - L[i]) * w; R[i] += (r - R[i]) * w;
     }
     g->pf_mix = mix;
+}
+
+/* ---------------------------------------------------------------- EQ (1.7.0) */
+static void eq_block(Eng *g, float *L, float *R, int n) {
+    const float *p = g->p;
+    float sr = (float)g->sr, q = clampf(p[P_EQ_Q], 0.3f, 4.0f);
+    float lc = clampf(p[P_EQ_LCUT], 20, 1000), hc = clampf(p[P_EQ_HCUT], 1000, 20000);
+    int use_lc = lc > 20.5f, use_hc = hc < 19999.0f;
+    bq_design(&g->eq[0], BQ_HP, lc, 0.707f, 0, sr);
+    bq_design(&g->eq[1], BQ_LSHELF, clampf(p[P_EQ_LOWF], 30, 600), 0.7f, clampf(p[P_EQ_LOW], -15, 15), sr);
+    bq_design(&g->eq[2], BQ_PEAK, clampf(p[P_EQ_LMIDF], 100, 3000), q, clampf(p[P_EQ_LMID], -15, 15), sr);
+    bq_design(&g->eq[3], BQ_PEAK, clampf(p[P_EQ_HMIDF], 500, 10000), q, clampf(p[P_EQ_HMID], -15, 15), sr);
+    bq_design(&g->eq[4], BQ_HSHELF, clampf(p[P_EQ_HIGHF], 1500, 16000), 0.7f, clampf(p[P_EQ_HIGH], -15, 15), sr);
+    bq_design(&g->eq[5], BQ_LP, hc, 0.707f, 0, sr);
+    float *ch[2] = {L, R};
+    for (int c = 0; c < 2; c++) {
+        float *x = ch[c];
+        for (int i = 0; i < n; i++) {
+            float y = x[i];
+            if (use_lc) y = bq_run(&g->eq[0], c, y);
+            for (int k = 1; k < 5; k++) y = bq_run(&g->eq[k], c, y);
+            if (use_hc) y = bq_run(&g->eq[5], c, y);
+            x[i] = y;
+        }
+    }
+}
+
+/* chain order (1.7.0): 6 digits base 6, first block in the lowest digit; 0 or anything that is not a
+ * full order = the usual one: COMP, AMP, EQ, MOD, DELAY, REVERB */
+static void order_decode(int code, int *ord) {
+    static const int def[NBLOCK] = {B_CMP, B_AMP, B_EQ, B_MOD, B_DLY, B_REV};
+    int seen = 0, c = code;
+    for (int k = 0; k < NBLOCK; k++) { ord[k] = c % NBLOCK; c /= NBLOCK; seen |= 1 << ord[k]; }
+    if (code <= 0 || seen != (1 << NBLOCK) - 1) memcpy(ord, def, sizeof(def));
 }
 
 static void fx_block(Eng *g, float *L, float *R, int n) {
@@ -1374,32 +1949,32 @@ static void fx_block(Eng *g, float *L, float *R, int n) {
         g->cleared = 0;
         /* COMP, AMP (type and cabinet), MOD: crossfade on any change of type */
         int k_cmp = (int)p[P_CMP_TYPE], k_amp = (int)p[P_AMP_TYPE], k_mod = (int)p[P_MOD_TYPE];
-        if (k_amp) k_amp = k_amp * 8 + (int)clampf(p[P_AMP_CAB], 0, 4);
+        if (k_amp) k_amp = k_amp * 8 + (int)clampf(p[P_AMP_CAB], 0, 5);
         if (k_amp / 8 == AMP_NEURAL) k_amp |= ((int)clampf(p[P_AMP_MODEL], 0, 65535)) << 8;   /* new model = crossfade */
+        if (k_amp && k_amp % 8 == CAB_IR) k_amp |= ((int)clampf(p[P_AMP_IR], 0, 127)) << 24;  /* new IR = crossfade */
         int k_dly = (int)p[P_DLY_TYPE], k_rev = (int)p[P_REV_TYPE];
         if (k_dly) k_dly = k_dly * 8 + (k_dly == DLY_DUAL ? 0 : (int)clampf(p[P_DLY_MODE], 0, 2));
+        int k_eq = p[P_EQ_TYPE] > 0.5f ? 1 : 0;
+        /* chain order (1.7.0): a change fades the whole chain to the dry sound and back (15 ms each way) */
+        int ord_t = (int)clampf(p[P_ORDER], 0, 46655);
+        if (g->ord_cur < 0) { g->ord_cur = ord_t; g->ord_pos = 1; }
+        float og[MAXBLOCK], CL[MAXBLOCK], CR[MAXBLOCK];
         {
-            XF *xs[3] = {&g->xf_cmp, &g->xf_amp, &g->xf_mod};
-            int ks[3] = {k_cmp, k_amp, k_mod};
-            float ms[3] = {10.0f, 10.0f, 25.0f};
-            for (int sct = 0; sct < 3; sct++) {
-                XF *x = xs[sct];
-                int run = x->cur;
-                xf_run(x, ks[sct], n, xf_step(g, ms[sct]), g->XG);
-                if (run == 0) { if (sct == 2) mod_block(g, L, R, n, 0); continue; }
-                memcpy(g->TL, L, n * 4); memcpy(g->TR, R, n * 4);
-                if (sct == 0) comp_block(g, L, R, n, run);
-                else if (sct == 1) {
-                    if ((run & 255) / 8 == AMP_NEURAL) neural_block(g, L, R, n, run % 8, run >> 8);
-                    else amp_block(g, L, R, n, (run & 255) / 8, run % 8);
-                }
-                else mod_block(g, L, R, n, run);
-                xf_mix(g->XG, g->TL, g->TR, L, R, n);
+            float pos = g->ord_pos, st = xf_step(g, 15.0f);
+            for (int i = 0; i < n; i++) {
+                if (g->ord_cur != ord_t) { pos -= st; if (pos < 0) pos = 0; } else { pos += st; if (pos > 1) pos = 1; }
+                og[i] = scurve(pos);
             }
-            if (g->xf_cmp.cur == 0) comp_block(g, L, R, 0, 0);
+            g->ord_pos = pos;
+            if (g->ord_cur != ord_t && pos <= 0) g->ord_cur = ord_t;
         }
+        int ordc = !(og[0] >= 1.0f && og[n - 1] >= 1.0f);
+        if (ordc) { memcpy(CL, L, n * 4); memcpy(CR, R, n * 4); }
+        int ord[NBLOCK];
+        order_decode(g->ord_cur, ord);
         /* routing change: delay + reverb fade out, the routing changes over, they fade back in */
-        int route_t = (int)p[P_ROUTING] == ROUTING_PARALLEL ? 2 : 1;
+        int rt = (int)p[P_ROUTING];
+        int route_t = rt == ROUTING_PARALLEL ? 2 : rt == ROUTING_SPLIT_LR ? 3 : 1;
         if (g->xf_route.cur == 0) { g->xf_route.cur = route_t; g->xf_route.pos = 1; }
         int route = g->xf_route.cur;
         float rg[MAXBLOCK];
@@ -1413,15 +1988,56 @@ static void fx_block(Eng *g, float *L, float *R, int n) {
             if (route != route_t && pos <= 0) g->xf_route.cur = route_t;
         }
         float ML[MAXBLOCK], MR[MAXBLOCK];
-        memcpy(ML, L, n * 4); memcpy(MR, R, n * 4);
         int dhold = (int)((clampf(p[P_DLY_TIME], 0, 5) + 0.3f) * sr);
         int rhold = (int)((clampf(p[P_REV_PRE], 0, 0.3f) + 0.4f) * sr);
-        if (route == 2) {
-            /* split: delay and reverb each get the same signal, wet only; then balance and spread between them */
-            memcpy(g->AL, L, n * sizeof(float)); memcpy(g->AR, R, n * sizeof(float));
-            memcpy(g->BL, L, n * sizeof(float)); memcpy(g->BR, R, n * sizeof(float));
-            spill_block(g, &g->sp_dly, k_dly, g->AL, g->AR, n, 1, 0, 30.0f, 30.0f, dhold, rg);
-            spill_block(g, &g->sp_rev, k_rev, g->BL, g->BR, n, 1, 1, 80.0f, 80.0f, rhold, rg);
+        int space_done = 0;
+        for (int oi = 0; oi < NBLOCK; oi++) {
+          int b = ord[oi];
+          if (b == B_CMP || b == B_AMP || b == B_MOD || b == B_EQ) {
+            int sct = b == B_CMP ? 0 : b == B_AMP ? 1 : b == B_MOD ? 2 : 3;
+            XF *xs[4] = {&g->xf_cmp, &g->xf_amp, &g->xf_mod, &g->xf_eq};
+            int ks[4] = {k_cmp, k_amp, k_mod, k_eq};
+            float ms[4] = {10.0f, 10.0f, 25.0f, 10.0f};
+            XF *x = xs[sct];
+            int run = x->cur;
+            xf_run(x, ks[sct], n, xf_step(g, ms[sct]), g->XG);
+            if (run == 0) {
+                if (sct == 2) mod_block(g, L, R, n, 0);
+                if (sct == 0) comp_block(g, L, R, 0, 0);
+                continue;
+            }
+            memcpy(g->TL, L, n * 4); memcpy(g->TR, R, n * 4);
+            if (sct == 0) comp_block(g, L, R, n, run);
+            else if (sct == 1) {
+                int cab = run % 8, bcab = cab == CAB_IR ? 0 : cab;
+                if ((run & 255) / 8 == AMP_NEURAL) neural_block(g, L, R, n, bcab, (run >> 8) & 0xFFFF);
+                else amp_block(g, L, R, n, (run & 255) / 8, bcab);
+                if (cab == CAB_IR) ir_block(g, L, R, n, (run >> 24) & 127);
+            }
+            else if (sct == 2) mod_block(g, L, R, n, run);
+            else eq_block(g, L, R, n);
+            xf_mix(g->XG, g->TL, g->TR, L, R, n);
+            continue;
+          }
+          /* delay / reverb */
+          if (space_done) continue;
+          memcpy(ML, L, n * 4); memcpy(MR, R, n * 4);
+          if (route == 1) {
+            if (b == B_DLY) spill_pair(g, 0, k_dly, L, R, n, 0, 30.0f, 30.0f, dhold, rg);
+            else spill_pair(g, 1, k_rev, L, R, n, 0, 80.0f, 80.0f, rhold, rg);
+          } else {
+            space_done = 1;
+            /* split: delay and reverb each get the same signal (split L/R: delay the left input, reverb the right),
+             * wet only; then balance and spread between them */
+            if (route == 3) {
+                memcpy(g->AL, L, n * sizeof(float)); memcpy(g->AR, L, n * sizeof(float));
+                memcpy(g->BL, R, n * sizeof(float)); memcpy(g->BR, R, n * sizeof(float));
+            } else {
+                memcpy(g->AL, L, n * sizeof(float)); memcpy(g->AR, R, n * sizeof(float));
+                memcpy(g->BL, L, n * sizeof(float)); memcpy(g->BR, R, n * sizeof(float));
+            }
+            spill_pair(g, 0, k_dly, g->AL, g->AR, n, 1, 30.0f, 30.0f, dhold, rg);
+            spill_pair(g, 1, k_rev, g->BL, g->BR, n, 1, 80.0f, 80.0f, rhold, rg);
             float dry_t = fminf(k_dly ? dry_of(p[P_DLY_MIX]) : 1.0f, k_rev ? dry_of(p[P_REV_MIX]) : 1.0f);
             float b = clampf(p[P_BALANCE], 0, 1);
             float ga_t = fminf(1.0f, 2.0f * (1.0f - b)), gb_t = fminf(1.0f, 2.0f * b);
@@ -1436,12 +2052,12 @@ static void fx_block(Eng *g, float *L, float *R, int n) {
                 R[i] = pd * R[i] + ga * ar + gb * br;
             }
             g->pdry_s = pd; g->bal_a_s = ga; g->bal_b_s = gb; g->spread_s = sp;
-        } else {
-            spill_block(g, &g->sp_dly, k_dly, L, R, n, 0, 0, 30.0f, 30.0f, dhold, rg);
-            spill_block(g, &g->sp_rev, k_rev, L, R, n, 0, 1, 80.0f, 80.0f, rhold, rg);
-        }
-        if (!(rg[0] >= 1.0f && rg[n - 1] >= 1.0f))
+          }
+          if (!(rg[0] >= 1.0f && rg[n - 1] >= 1.0f))
             for (int i = 0; i < n; i++) { L[i] = ML[i] + (L[i] - ML[i]) * rg[i]; R[i] = MR[i] + (R[i] - MR[i]) * rg[i]; }
+        }
+        if (ordc)
+            for (int i = 0; i < n; i++) { L[i] = CL[i] + (L[i] - CL[i]) * og[i]; R[i] = CR[i] + (R[i] - CR[i]) * og[i]; }
         float chk = 0;
         for (int i = 0; i < n; i++) chk += L[i] + R[i];
         if (!isfinite(chk)) {                       /* never let a bad number stick in the lines */
@@ -1581,12 +2197,12 @@ API int eng_status(Eng *g, float *o, int max) {
         g->in_pk[0], g->in_pk[1], g->out_pk[0], g->out_pk[1], g->load,
         (float)g->underruns, (float)g->cap_xruns, (float)g->rs_under, (float)g->fill_avg,
         (float)((g->ratio / g->rbase - 1.0) * 1e6), (float)g->cap_open, (float)g->play_open, (float)g->rt_play,
-        (float)g->cap_period, (float)g->play_buffer, g->dcur[0] / g->sr, (float)g->blocks, (float)g->cap_rate,
+        (float)g->cap_period, (float)g->play_buffer, g->dx[g->dly_a].dcur[0] / g->sr, (float)g->blocks, (float)g->cap_rate,
         (float)g->target, (float)g->priming, (float)g->cap_channels, (float)g->rs_over, (float)g->play_period,
         (float)g->rt_cap, (float)g->cap_frames, (float)g->cap_reads, g->cap_raw_pk, (float)g->cap_buffer,
         (float)g->cap_opens, (float)g->wpos, (float)g->nan_resets,
-        g->cmp_gr_show, (float)g->gev, (float)g->glitch_count, g->frz_s, g->rv.tank_pk, (float)g->rv.tank_clip,
-        (float)(g->sp_dly.xf.cur != 0 && (int)g->p[P_DLY_TYPE] == 0), (float)(g->sp_rev.xf.cur != 0 && (int)g->p[P_REV_TYPE] == 0),
+        g->cmp_gr_show, (float)g->gev, (float)g->glitch_count, g->frz_s, g->rx[g->rev_a].rv.tank_pk, (float)g->rx[g->rev_a].rv.tank_clip,
+        (float)(g->sp_dly[g->dly_a].xf.cur != 0 && (int)g->p[P_DLY_TYPE] == 0), (float)(g->sp_rev[g->rev_a].xf.cur != 0 && (int)g->p[P_REV_TYPE] == 0),
         (float)g->cap_fmt_open, g->cap_max[0], g->cap_max[1],
         g->tun_pk, g->perf_y, g->perf_x[0] + g->perf_x[1] + g->perf_x[2] + g->perf_x[3] + g->perf_x[4],
         g->nx_load };
@@ -1884,7 +2500,26 @@ API const char *eng_device(Eng *g) { return g->play_dev; }
 API const char *eng_cap_device(Eng *g) { return g->cap_dev; }
 API const char *eng_error(Eng *g) { return g->err; }
 API const char *eng_cap_error(Eng *g) { return g->cap_err; }
-API int bafx_version(void) { return 3; }
+API int bafx_version(void) { return 7; }
+
+/* ---------------------------------------------------------------- cabinet IR (1.6.0) */
+/* The app hands over an IR (mono, at the engine's rate, already levelled; up to 4096 samples are used) with a new
+ * serial, then puts the serial in P_AMP_IR. The spectra are made here, in the app's thread. */
+API void eng_ir_set(Eng *g, const float *h, int n, int serial) {
+    pthread_mutex_lock(&g->ir_lock);
+    IrSlot *s = &g->ir[1 - g->ir_use];                   /* never the one playing */
+    s->serial = 0;
+    if (n > IR_P * IR_B) n = IR_P * IR_B;
+    s->np = (n + IR_B - 1) / IR_B;
+    for (int pp = 0; pp < s->np; pp++) {
+        for (int i = 0; i < IR_F; i++) { int j = pp * IR_B + i; s->re[pp][i] = (i < IR_B && j < n) ? h[j] : 0.0f; s->im[pp][i] = 0; }
+        ir_fft(g, s->re[pp], s->im[pp], 0);
+    }
+    s->serial = serial;
+    pthread_mutex_unlock(&g->ir_lock);
+}
+/* serial of the IR in use (for the app's status) */
+API int eng_ir_state(Eng *g) { return g->ir[g->ir_use].serial; }
 
 /* ---------------------------------------------------------------- neural amp (1.4.0) */
 /* The app loads a model with libnamx in its own thread, then hands it over here with a new serial and puts

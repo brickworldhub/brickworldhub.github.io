@@ -1,4 +1,4 @@
-BrickAmbientFX v1.4.0 (Sarta Edition) - TrimUI Brick and Anbernic RG40XXV (KNULLI)
+BrickAmbientFX v1.8.0 (Sarta Edition) - TrimUI Brick and Anbernic RG40XXV (KNULLI)
 
 1. Copy everything in this folder (BrickAmbientFX.sh, the .keys files and the
    brickambientfx folder) to roms/ports on the SD card. If an older version is
@@ -20,6 +20,9 @@ If something goes wrong, brickambientfx/log.txt says why.
 New in 1.4: neural amp models. Copy .nam files (for example from tone3000.com)
 or AIDA-X .json files into brickambientfx/models, then on the AMP page choose
 Type: Neural and pick a model with left / right.
+New in 1.6: cabinet IRs. Copy .wav impulse responses into brickambientfx/irs, then
+on the AMP page set Cabinet to IR and pick a file. Three IRs of our own are included.
+
 Tried the 1.4 beta? Move your models from brickambientfx14/models to
 brickambientfx/models, then delete brickambientfx14 and "BrickAmbientFX 1.4 beta.sh".
 
