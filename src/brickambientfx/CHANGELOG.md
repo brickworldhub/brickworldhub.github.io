@@ -1,5 +1,29 @@
 # BrickAmbientFX (Sarta Edition) - changes
 
+## 1.9.0 - 2026-12-09
+### New: FILTER block (FLT tab)
+- An envelope filter: the louder you play, the more it opens; under the Threshold it stays closed. Threshold,
+  Attack, Release, Mode (low-pass or high-pass), Closed at, Range (up to 7 octaves), Resonance, Mix. The
+  resonance stays gentle, so it breathes and does not sound like a wah. The page shows the filter curve, how open
+  it is and the input level against the threshold.
+- It is a seventh block in the chain, first by default (before the compressor, so it hears your playing), and it
+  moves like the others (FX page > Order). Presets made before 1.9 sound the same (the filter is off).
+
+### Pages
+- I/O and SET are one tab: SET 1/2 (input and output) and SET 2/2 (presets, MIDI, display). R1 on SET 1/2 goes on
+  to 2/2. This makes room for FLT in the top bar.
+- FX page: the chain shows seven blocks; the WIDTH line under it is gone (Width is still in ROUTING).
+
+### No more clicks (was 1.8.1, never released on its own)
+- Every setting now glides to its new value in about 20 ms when you change a preset or a setting (types and modes
+  still crossfade as before). Knobs over MIDI glide too.
+- Compressor: it keeps listening while it is off, so when it comes in (or the preset changes) it is already at the
+  right level: no more jump in volume. Changing the Makeup or the amp Level glides sample by sample.
+- COMP, AMP and EQ on / off and type changes fade over 20 ms (was 10 ms).
+- Delay and reverb type change (spillover): the hand-over from the old type to the new one is now seamless.
+- Reverse delay: changing the time no longer clicks. Delay Diffuse: going from 0 to a little no longer clicks.
+- Engine version 8.
+
 ## 1.8.0 - 2026-12-04
 This release brings together 1.5.0 (glitch upgrade), 1.6.0, 1.7.0 and 1.8.0: none of them came out on its own.
 The beta notes below say what changed step by step.
