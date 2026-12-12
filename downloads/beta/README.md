@@ -1,0 +1,10 @@
+# BrickWorld betas
+
+Test versions, before they are final. They can have bugs: keep a copy of your projects.
+Feedback is very welcome: info@brickworldhub.com
+
+| App | Beta | Consoles | Files |
+|---|---|---|---|
+| BrickTape – 4-track tape recorder | 1.2.0 beta 1 | TrimUI Brick, Anbernic RG40XXV | [zip](bricktape/BrickTape_v1.2.0_beta1.zip) · [manual (PDF)](bricktape/BrickTape_Manual_v1.2.0_beta1.pdf) |
+
+TrimUI, Brick, Anbernic and RG40XXV are trademarks of their owners. BrickWorld is not affiliated with TrimUI or Anbernic.
