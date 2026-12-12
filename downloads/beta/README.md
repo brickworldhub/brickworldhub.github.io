@@ -1,0 +1,10 @@
+# BrickWorld betas
+
+Test versions, before they are final. They can have bugs: keep a copy of your projects.
+Feedback is very welcome: info@brickworldhub.com
+
+| App | Beta | Consoles | Files |
+|---|---|---|---|
+| BrickSampler – sampler with wave sequencing | 2.1.0 beta 1 | TrimUI Brick, Anbernic RG40XXV | [zip](bricksampler/BrickSampler_v2.1.0_beta1.zip) · [manual (PDF)](bricksampler/BrickSampler_Manual_v2.1.0_beta1.pdf) |
+
+TrimUI, Brick, Anbernic and RG40XXV are trademarks of their owners. BrickWorld is not affiliated with TrimUI or Anbernic.
