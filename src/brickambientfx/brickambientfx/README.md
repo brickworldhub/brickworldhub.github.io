@@ -1,4 +1,4 @@
-# BrickAmbientFX v1.8.0 - Sarta Edition
+# BrickAmbientFX v1.9.0 - Sarta Edition
 
 An ambient stereo multi-effect for the TrimUI Brick and the Anbernic RG40XXV (KNULLI). It is built on BrickFX 0.2.2 and takes its idea
 from the Zoom Neurig: compressor, amp and cabinet, modulation, delay and reverb, serial or split routing, stereo out
@@ -10,11 +10,16 @@ Same screen, same buttons and same audio engine (USB input, drift resampler, low
 
 ## The chain
 
-    COMP > AMP + CAB > EQ > MOD > DELAY > REVERB            Routing: Serial
-    COMP > AMP + CAB > EQ > MOD -+-> DELAY  -+-> out         Routing: Split
-                                 +-> REVERB -+
+    FILTER > COMP > AMP + CAB > EQ > MOD > DELAY > REVERB            Routing: Serial
+    FILTER > COMP > AMP + CAB > EQ > MOD -+-> DELAY  -+-> out         Routing: Split
+                                          +-> REVERB -+
 
-This is the usual order. Since 1.7.0 you can put the six blocks in any order (FX page > Order, see below).
+This is the usual order. Since 1.7.0 you can put the blocks in any order (FX page > Order, see below). The FILTER
+(1.9.0) is first by default, so it hears your playing before the compressor evens it out.
+
+The tabs in the top bar: play sign (PLAY), FX, CMP, AMP, EQ, FLT, MOD, DLY, REV, SET. SET has two pages: 1/2 is
+the input and output (it was the I/O tab before 1.9.0), 2/2 the presets, MIDI and display. Press R1 again on SET
+to go from 1/2 to 2/2.
 
 Every section has a Type. Off means it does nothing and costs no CPU.
 
@@ -23,6 +28,7 @@ Every section has a Type. Off means it does nothing and costs no CPU.
 | COMP | Studio, Opto, Limiter, Swell | Threshold, Ratio, Attack, Release, Makeup, Mix (parallel compression). Swell: each new note fades in over the Swell time, Reset = how long the signal must stay quiet before the next swell |
 | AMP | Clean, Crunch, Lead, Fuzz, Lo-fi, Neural | Gain (Lo-fi: Crush; Neural: Input), Bass, Middle, Treble (+-12 dB), Cabinet (Off, 1x12, 2x12, 4x12, Radio, IR), Level. Neural: Model. Cabinet IR: IR file |
 | EQ | On | Low cut, Low (shelf) and its frequency, Low mid and High mid (peaks) and their frequencies, High (shelf) and its frequency, High cut, Mid width. All gains +-15 dB |
+| FILTER | Envelope | Threshold, Attack, Release, Mode (Low-pass, High-pass), Closed at, Range, Resonance, Mix (see below) |
 | MOD | Chorus, Ensemble, Flanger, Phaser, Tremolo, Auto-pan, Vibrato, Glitch | Rate or Sync (note value at the tempo), Depth, Color, Mix; Glitch also Events and Trigger |
 | DELAY | Digital, Tape, Analog, Dual, Reverse, Shimmer | Time or Sync, Feedback, Mix, Mode (Stereo, Ping-pong, Mono), Width, Hi cut, Lo cut, Mod depth and rate (A on Mod rate: sync to the tempo), Color. Up to 4 s |
 | REVERB | Room, Plate, Hall, Cloud, Shimmer, Bloom | Decay, Pre-delay, Mix, Damping, Lo cut, Mod, Color. Shimmer: Interval |
@@ -67,17 +73,38 @@ FFT blur need a slice of about 100 ms or more to be heard well: they fade in ove
 a note: the event starts just after the attack, so the attack itself gets stuttered) or Both. The MOD page shows the
 chain of events that are on and lights the one playing. Presets from before 1.5 keep their old set of events.
 
+## FILTER: envelope filter (FLT tab, new in 1.9.0)
+
+A filter that follows how hard you play. Play louder and it opens, play softer and it closes; under the Threshold
+it stays closed. It is not a wah: the resonance is kept low on purpose, so the sound breathes and gets brighter or
+darker, it does not quack.
+
+| Setting | What it does |
+|---|---|
+| Threshold | the level where the filter starts to open. It is fully open about 24 dB above it |
+| Attack | how fast it opens when you play louder |
+| Release | how fast it closes again when the sound gets quieter (long = a slow fade to dark) |
+| Mode | Low-pass: closed = dark, opens upwards. High-pass: closed = thin, opens downwards and lets the lows in |
+| Closed at | where the filter sits when it is closed |
+| Range | how far it opens, up to 7 octaves |
+| Resonance | a small lift at the cutoff (gentle even at 100%) |
+| Mix | filtered and dry sound |
+
+The FLT page shows the filter curve where it is now, how open it is, and the input level next to the Threshold
+mark (T). It sits first in the chain, so it reacts to how you play. Move it (FX page > Order) after the AMP for a
+filter on the distorted sound, or after the DELAY for echoes that get darker as they fade.
+
 ## Switching without clicks
 
 Changing a type, turning a section on or off, changing the cabinet, the delay mode or the routing: the section fades
-out, changes over while silent and fades back in (COMP, AMP and EQ 10 ms, MOD 25 ms, routing 30 ms, chain order
+out, changes over while silent and fades back in (COMP, AMP and EQ 20 ms, MOD 25 ms, routing 30 ms, chain order
 15 ms). Turning DELAY or REVERB off only closes its input: the echoes and the tail ring out on their own (TAIL on the
 FX page) and the dry sound is back at full level at once. Turn it on again during the tail and it carries on.
 
 Since 1.8.0 a new DELAY or REVERB type (or delay mode) starts at once, while the old one's echoes and tail ring out
 next to it (spillover). Change again while the old tail still rings and that tail fades out in 20 ms to make room.
 
-## USB input (I/O page)
+## USB input (SET page 1/2)
 
 - **Source**: Auto takes the first USB audio device; with two devices choose USB 1 or USB 2.
 - **USB input**: some USB adapters have more than one input on the same card (for example a mic input and a line
@@ -96,7 +123,7 @@ next to it (spillover). Change again while the old tail still rings and that tai
 
 ## PLAY page
 
-The first page (the play sign in the top bar, L1 from I/O). Play the effects with the D-pad while you play your
+The first page (the play sign in the top bar, L1 from FX). Play the effects with the D-pad while you play your
 instrument. The moves never change your preset: when you let go, everything glides back.
 
 - A big oscilloscope of the output, left and right.
@@ -124,8 +151,8 @@ instrument. The moves never change your preset: when you let go, everything glid
 ## FX page (routing)
 
 - **Order** (1.7.0): A opens the chain. Left / right moves along it, A picks a block up, left / right carries it,
-  A puts it down. Y goes back to the usual order, B done. The row shows the order as letters (C comp, A amp, E EQ,
-  M mod, D delay, R reverb). Some ideas: MOD after REVERB (a chorus on the whole tail), EQ first (shape the sound
+  A puts it down. Y goes back to the usual order, B done. The row shows the order as letters (F filter, C comp,
+  A amp, E EQ, M mod, D delay, R reverb). Some ideas: MOD after REVERB (a chorus on the whole tail), EQ first (shape the sound
   before the amp), REVERB before DELAY (echoes of a reverb). In Split, delay and reverb play side by side where the
   first of them is.
 - **Routing**: Serial (delay into reverb), Split (delay and reverb side by side, both fed by the same signal) or
@@ -150,7 +177,7 @@ instrument. The moves never change your preset: when you let go, everything glid
 | hold SELECT | show the controls |
 | tap Y | tap tempo |
 | B | MIDI learn on the selected setting (PLAY page: B, then an arrow or X) |
-| L1 / R1 | page |
+| L1 / R1 | page (R1 on SET 1/2 goes on to 2/2) |
 | L2 / R2 | preset |
 | START | save the preset to a user slot (16-127) |
 | SELECT + START | quit |

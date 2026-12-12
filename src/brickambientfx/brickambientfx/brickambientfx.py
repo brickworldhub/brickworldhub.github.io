@@ -57,7 +57,7 @@ import pygame
 
 APP_NAME = "BRICKAMBIENTFX"
 EDITION = "SARTA EDITION"
-VERSION = "1.8.0"
+VERSION = "1.9.0"
 BETA = ""                         # e.g. "BETA 1" for a test version, "" for a final release
 SR = 48000
 BLOCK = 128                     # native processing block: 2.7 ms
@@ -202,6 +202,18 @@ P_MOD_DEPTH = Param("mod_depth", {0: "Depth", 8: "Chance"}, "lin", 0, 1, 0.02, b
 P_MOD_COLOR = Param("mod_color", {0: "Color", 1: "Spread", 2: "Spread", 3: "Feedback", 4: "Feedback", 5: "Shape",
                                   6: "Shape", 7: "Drift", 8: "Intensity"}, "lin", 0, 1, 0.02, by="mod_type")
 P_MOD_MIX = Param("mod_mix", "Mix", "lin", 0, 1, 0.02)
+# 1.9.0 FILTER block (envelope filter): louder playing opens it, under the threshold it stays closed (not a wah)
+FLT_TYPES = ["Off", "Envelope"]
+P_FLT_TYPE = Param("flt_type", "Type", "enum", opts=FLT_TYPES)
+P_EF_THR = Param("ef_thr", "Threshold", "lin", -70, -10, 1.0, f_db)
+P_EF_ATK = Param("ef_atk", "Attack", "exp", 0.002, 1.0, 0.08, f_ms)
+P_EF_REL = Param("ef_rel", "Release", "exp", 0.02, 4.0, 0.08, f_time)
+P_EF_FLOOR = Param("ef_floor", "Closed at", "exp", 40, 8000, 0.05, f_hz)
+P_EF_MODE = Param("ef_mode", "Mode", "enum", opts=["Low-pass", "High-pass"])
+P_EF_RANGE = Param("ef_range", "Range", "lin", 0, 1, 0.02)
+P_EF_RES = Param("ef_res", "Resonance", "lin", 0, 1, 0.02)
+P_EF_MIX = Param("ef_mix", "Mix", "lin", 0, 1, 0.02)
+FLT_PARAMS = [P_FLT_TYPE, P_EF_THR, P_EF_ATK, P_EF_REL, P_EF_MODE, P_EF_FLOOR, P_EF_RANGE, P_EF_RES, P_EF_MIX]
 MOD_PARAMS = [P_MOD_TYPE, P_MOD_RATE, P_MOD_SYNC, P_MOD_DEPTH, P_MOD_COLOR, P_MOD_MIX]
 P_GL_EVENTS = Param("gl_events", "Events", "events")                 # glitch only (1.5.0); A opens the grid
 P_GL_TRIG = Param("gl_trig", "Trigger", "enum", opts=["Clock", "Attack", "Both"])
@@ -270,8 +282,9 @@ EQ_PARAMS = [P_EQ_TYPE, P_EQ_LCUT, P_EQ_LOW, P_EQ_LOWF, P_EQ_LMID, P_EQ_LMIDF, P
 
 # ---- chain order (1.7.0): the six blocks; the order is stored as 6 digits base 6 (0 = the usual order)
 BLOCKS = [("COMP", "cmp_type"), ("EQ", "eq_type"), ("AMP", "amp_type"), ("MOD", "mod_type"), ("DELAY", "dly_type"),
-          ("REVERB", "rev_type")]
-B_SHORT = ["CMP", "EQ", "AMP", "MOD", "DLY", "REV"]
+          ("REVERB", "rev_type"), ("FILTER", "flt_type")]
+B_SHORT = ["CMP", "EQ", "AMP", "MOD", "DLY", "REV", "FLT"]
+B_FLT = 6                                         # 1.9.0: the FILTER block; its place is stored on its own (flt_pos)
 ORDER_DEFAULT = [0, 2, 1, 3, 4, 5]               # COMP, AMP, EQ, MOD, DELAY, REVERB
 
 
@@ -288,10 +301,25 @@ def order_encode(order):
     return 0 if list(order) == ORDER_DEFAULT else sum(b * 6 ** k for k, b in enumerate(order))
 
 
+ORDER7_DEFAULT = [B_FLT] + ORDER_DEFAULT          # 1.9.0: the usual order with the FILTER first
+
+
+def full_order(p):
+    """The seven blocks in playing order: the six of `order` with the FILTER put in at `flt_pos`."""
+    o = order_decode(p["order"])
+    o.insert(int(clamp(int(p.get("flt_pos", 0)), 0, 6)), B_FLT)
+    return o
+
+
+def set_full_order(p, o7):
+    p["flt_pos"] = o7.index(B_FLT)
+    p["order"] = order_encode([b for b in o7 if b != B_FLT])
+
+
 P_ORDER = Param("order", "Order", "order")
 
 # the five sections, in signal order: (name, type key, type names)
-SECTIONS = [("COMP", "cmp_type", CMP_TYPES), ("AMP", "amp_type", AMP_TYPES), ("MOD", "mod_type", MOD_TYPES),
+SECTIONS = [("FILTER", "flt_type", FLT_TYPES), ("COMP", "cmp_type", CMP_TYPES), ("AMP", "amp_type", AMP_TYPES), ("MOD", "mod_type", MOD_TYPES),
             ("DELAY", "dly_type", DLY_TYPES), ("REVERB", "rev_type", REV_TYPES)]
 CHAIN_PARAMS = [P_ORDER] + [Param(k, n.capitalize(), "enum", opts=o) for n, k, o in SECTIONS]
 
@@ -303,6 +331,8 @@ PRESET_DEFAULTS = dict(on=1, tempo=90.0, routing=0, balance=0.5, spread=0.0, owi
                        eq_type=0, eq_lcut=20.0, eq_low=0.0, eq_lowf=120.0, eq_lmid=0.0, eq_lmidf=500.0, eq_hmid=0.0,
                        eq_hmidf=2500.0, eq_high=0.0, eq_highf=6000.0, eq_hcut=20000.0, eq_q=0.8, order=0,
                        rev_shift=12, dly_modsync=0,
+                       ef_thr=-40.0, ef_atk=0.03, ef_rel=0.6, ef_floor=300.0, ef_mode=0,
+                       flt_type=0, ef_range=0.6, ef_res=0.3, ef_mix=1.0, flt_pos=0,
                        mod_type=0, mod_rate=0.5, mod_sync=0, mod_depth=0.5, mod_color=0.5, mod_mix=0.5,
                        dly_type=1, dly_time=0.48, dly_sync=0, dly_fb=0.45, dly_mix=0.3, dly_mode=1, dly_width=1.0,
                        dly_hicut=6000.0, dly_locut=120.0, dly_moddepth=0.2, dly_modrate=0.5, dly_color=0.3,
@@ -391,7 +421,7 @@ P_CCMAP = Param("ccmap", "CC map", "action", scope="ui")
 P_CCRESET = Param("ccreset", "Clear map", "action", scope="ui")
 
 # What a MIDI CC can move. "on" switches the effect, "tap" is a tap-tempo footswitch, "freeze" holds the tails.
-CC_TARGETS = {p.key: p for p in COMP_PARAMS + AMP_PARAMS + EQ_PARAMS + MOD_PARAMS + DELAY_PARAMS + REVERB_PARAMS + GLOBAL_PARAMS}
+CC_TARGETS = {p.key: p for p in COMP_PARAMS + AMP_PARAMS + EQ_PARAMS + FLT_PARAMS + MOD_PARAMS + DELAY_PARAMS + REVERB_PARAMS + GLOBAL_PARAMS}
 CC_TARGETS["on"] = Param("on", "On/bypass", "switch")
 CC_TARGETS["tap"] = Param("tap", "Tap", "tap")
 CC_TARGETS["freeze"] = Param("freeze", "Freeze", "switch")
@@ -437,13 +467,15 @@ ENGINE_KEYS = ["on", "ingain", "outgain", "route", "trails", "freeze", "routing"
                "amp_ir",             # amp_ir: the engine gets the serial of the loaded IR, not the file name
                "eq_type", "eq_lcut", "eq_low", "eq_lowf", "eq_lmid", "eq_lmidf", "eq_hmid", "eq_hmidf", "eq_high",
                "eq_highf", "eq_hcut", "eq_q", "order",
-               "rev_shift"]
+               "rev_shift",
+               "ef_thr", "ef_atk", "ef_rel", "ef_floor", "ef_mode",
+               "flt_type", "ef_range", "ef_res", "ef_mix", "flt_pos"]
 STATUS_KEYS = ["in_l", "in_r", "out_l", "out_r", "load", "underruns", "cap_xruns", "rs_under", "fill", "ppm",
                "cap_open", "play_open", "rt", "cap_period", "play_buffer", "cur_time", "blocks", "cap_rate",
                "target", "priming", "cap_ch", "rs_over", "play_period", "rt_cap", "cap_frames", "cap_reads", "cap_raw",
                "cap_buffer", "cap_opens", "wpos", "nan_resets", "gr", "glitch_ev", "glitch_count", "frz", "tank_pk",
                "tank_clip", "dly_tail", "rev_tail", "cap_fmt", "cap_max_l", "cap_max_r",
-               "tun_pk", "perf_y", "perf_x", "nx_load"]
+               "tun_pk", "perf_y", "perf_x", "nx_load", "ef_amt", "ef_lvl"]
 GLITCH_NAMES = ["", "REPEAT", "REVERSE", "OCTAVE", "STOP", "DROP",
                 "SHUFFLE", "RATCHET UP", "RATCHET DOWN", "PACKET LOSS", "CRUSH", "COMB",
                 "MOSAIC", "GRAIN SCATTER", "BIT FLIP", "FFT FREEZE", "FFT BLUR"]
@@ -1687,8 +1719,11 @@ class LCD:
         return out
 
 
-PAGES = ["PLAY", "I/O", "FX", "CMP", "AMP", "EQ", "MOD", "DLY", "REV", "SET"]
-FX_PAGES = ("FX", "CMP", "AMP", "MOD", "DLY", "REV")
+# 1.9.0: I/O is now page 1/2 of the SET tab (one more press of the tab button goes on to 2/2); new FLT tab
+PAGES = ["PLAY", "FX", "CMP", "AMP", "EQ", "FLT", "MOD", "DLY", "REV", "I/O", "SET"]
+TABS = ["PLAY", "FX", "CMP", "AMP", "EQ", "FLT", "MOD", "DLY", "REV", "SET"]
+TAB_OF = {"I/O": "SET"}
+FX_PAGES = ("FX", "CMP", "AMP", "EQ", "FLT", "MOD", "DLY", "REV")
 P_DISPLAY = Param("display", "Colour", "enum", opts=PALETTE_NAMES, scope="ui")
 
 
@@ -1986,6 +2021,12 @@ class App:
                         self.user[i]["params"]["amp_cab"] = 0
                     if int(self.user[i]["params"]["amp_type"]) > AMP_NEURAL:
                         self.user[i]["params"]["amp_type"] = 0
+                    up = self.user[i]["params"]
+                    if int(up["mod_type"]) == 9:              # 1.9.0 beta 1 had the Env filter as a MOD type
+                        up.update(flt_type=1, ef_range=up["mod_depth"], ef_res=up["mod_color"], ef_mix=up["mod_mix"],
+                                  mod_type=0)
+                    elif int(up["mod_type"]) > 8:
+                        up["mod_type"] = 0
             print(f"presets: {len(self.user)} user presets", flush=True)
         except FileNotFoundError:
             self.migrate_old_presets()
@@ -2265,21 +2306,24 @@ class App:
                 return
             d["idx"] = i
         elif d["kind"] == "order":
-            o = order_decode(self.p["order"])
+            o = full_order(self.p)
             i = d["idx"]
             if btn in ("left", "right"):
-                j = clamp(i + (1 if btn == "right" else -1), 0, 5)
+                j = clamp(i + (1 if btn == "right" else -1), 0, 6)
                 if d["held"] and j != i:
                     o[i], o[j] = o[j], o[i]
-                    self.p["order"] = order_encode(o)
+                    set_full_order(self.p, o)
                     self.mark_edited("order")
+                    self.mark_edited("flt_pos")
                 d["idx"] = j
             elif btn == "a":
                 d["held"] = not d["held"]
             elif btn == "y":
                 self.p["order"] = 0
+                self.p["flt_pos"] = 0
                 d["held"] = False
                 self.mark_edited("order")
+                self.mark_edited("flt_pos")
             elif btn in ("b", "start"):
                 self.dialog = None
         elif d["kind"] == "plist":
@@ -2418,12 +2462,12 @@ class App:
             return
         if d["kind"] == "order":
             L.erase(0, 15, LCD_W, LCD_H - 15)
-            o = order_decode(self.p["order"])
+            o = full_order(self.p)
             L.text(2, 19, "CHAIN ORDER")
-            L.rtext(254, 19, "USUAL" if o == ORDER_DEFAULT else "YOUR ORDER")
+            L.rtext(254, 19, "USUAL" if o == ORDER7_DEFAULT else "YOUR ORDER")
             L.hline(0, 29, LCD_W, dotted=True)
-            bw, gap, by, bh = 36, 6, 52, 30
-            x0 = (LCD_W - (6 * bw + 5 * gap)) // 2
+            bw, gap, by, bh = 30, 5, 52, 30
+            x0 = (LCD_W - (7 * bw + 6 * gap)) // 2
             for k, b in enumerate(o):
                 bx = x0 + k * (bw + gap)
                 on = bool(int(self.p[BLOCKS[b][1]]))
@@ -2434,8 +2478,8 @@ class App:
                     L.frame(bx, yy, bw, bh)
                 L.ctext(bx + bw // 2, yy + 7, B_SHORT[b], inv=on)
                 L.ctext(bx + bw // 2, yy + 18, "ON" if on else "OFF", inv=on)
-                if k < 5:
-                    L.text(bx + bw + 1, by + bh // 2 - 3, ">")
+                if k < 6:
+                    L.text(bx + bw, by + bh // 2 - 3, ">")
                 if k == d["idx"]:                       # cursor: a bar under the block (a thick one while carried)
                     L.fill(bx + 4, by + bh + 4, bw - 8, 4 if d["held"] else 2)
             split = int(self.p["routing"])
@@ -2444,7 +2488,7 @@ class App:
             L.hline(0, 123, LCD_W, dotted=True)
             L.ctext(128, 128, "A PICK UP / PUT DOWN   LEFT RIGHT MOVE")
             L.ctext(128, 141, "Y USUAL ORDER   B DONE")
-            L.ctext(128, 154, "USUAL: COMP AMP EQ MOD DELAY REVERB")
+            L.ctext(128, 154, "USUAL: FILTER COMP AMP EQ MOD DELAY REVERB")
             return
         if d["kind"] == "plist":
             L.erase(0, 15, LCD_W, LCD_H - 15)
@@ -2704,6 +2748,9 @@ class App:
                     [("TONE", [P_WIDTH, P_HICUT, P_LOCUT, P_MODD, P_MODR, P_DLY_COLOR])]]
         if name == "FX":
             return [[("CHAIN", CHAIN_PARAMS)], [("ROUTING", GLOBAL_PARAMS)]]
+        if name == "FLT":
+            return [[("ENVELOPE", [P_FLT_TYPE, P_EF_THR, P_EF_ATK, P_EF_REL])],
+                    [("FILTER", [P_EF_MODE, P_EF_FLOOR, P_EF_RANGE, P_EF_RES, P_EF_MIX])]]
         if name == "CMP":
             t = int(p["cmp_type"])
             if t == 4:
@@ -2769,8 +2816,8 @@ class App:
             s = int(self.p.get("dly_modsync", 0))
             return f"{SYNC[s][0]} sync" if s > 0 else f_rate(self.p["dly_modrate"])
         if p.kind == "order":
-            o = order_decode(self.p["order"])
-            return "Usual" if o == ORDER_DEFAULT else "".join(B_SHORT[b][0] for b in o)
+            o = full_order(self.p)
+            return "Usual" if o == ORDER7_DEFAULT else "".join(B_SHORT[b][0] for b in o)
         if p.kind == "ir":
             if not self.p["amp_ir"] and not ir_files():
                 return "None: add files"
@@ -3321,10 +3368,12 @@ class App:
     def draw_header(self):
         L = self.lcd
         x = 1
-        for i, name in enumerate(PAGES):
+        cur = TAB_OF.get(PAGES[self.page], PAGES[self.page])
+        for i, name in enumerate(TABS):
+            here = name == cur
             name = "\u25b6" if name == "PLAY" else name        # the PLAY tab is a play sign
             w = L.width(name) + 2                                # 1.7: one more tab (EQ), so a little narrower
-            if i == self.page:
+            if here:
                 L.bar(x, 1, w, 11)
                 L.text(x + 1, 3, name, inv=True)
             else:
@@ -3489,8 +3538,8 @@ class App:
                 L.ctext(bx + bw // 2, byy + 7, name, inv=on)
                 L.ctext(bx + bw // 2, byy + 20, L.fit(label, bw - 4), inv=on)
 
-        order = order_decode(p["order"])
-        names = {0: ("COMP", "cmp_type", CMP_TYPES), 1: ("EQ", "eq_type", OFFON), 2: ("AMP", "amp_type", AMP_TYPES),
+        order = full_order(p)
+        names = {B_FLT: ("FILTER", "flt_type", FLT_TYPES), 0: ("COMP", "cmp_type", CMP_TYPES), 1: ("EQ", "eq_type", OFFON), 2: ("AMP", "amp_type", AMP_TYPES),
                  3: ("MOD", "mod_type", MOD_TYPES), 4: ("DELAY", "dly_type", DLY_TYPES), 5: ("REVERB", "rev_type", REV_TYPES)}
         items = []
         for b in order:                                   # in Split, delay and reverb are one fork where the first is
@@ -3528,9 +3577,7 @@ class App:
             msg = f"{'SPLIT L/R' if int(p['routing']) == 2 else 'SPLIT'}  {f_bal(p['balance']).upper()}  SPREAD {p['spread'] * 100:.0f}%"
         else:
             msg = f"P{self.ui['preset']} {self.preset_name()}"
-        L.ctext(x + w // 2, y + h - 18, msg)
-        info = f"WIDTH {p['owidth'] * 100:.0f}%" + ("   FREEZE ON" if p["freeze"] else "")
-        L.ctext(x + w // 2, y + h - 8, info)
+        L.ctext(x + w // 2, y + h - 9, msg + ("   FREEZE ON" if p["freeze"] else ""))
 
     def _dotted_frame(self, x, y, w, h):
         L = self.lcd
@@ -3547,6 +3594,56 @@ class App:
         nxt = np.append(ys[1:], ys[-1])
         self.lcd.columns(x0, np.minimum(ys, nxt), np.maximum(ys, nxt))
 
+
+    def draw_flt(self):
+        self.fx_page(self.draw_flt_graph)
+
+    def draw_flt_graph(self, x, y, w, h):
+        if not int(self.p["flt_type"]):
+            self.off_box(x, y, w, h, "FILTER")
+            return
+        self.lcd.frame(x, y, w, h)
+        self.draw_envf_graph(x, y, w, h)
+
+    def draw_envf_graph(self, x, y, w, h):
+        """Envelope filter: the filter's curve where it is now, the input level against the threshold, how open."""
+        L = self.lcd
+        p = self.p
+        amt = clamp(float(self.engine.s.get("ef_amt", 0.0)), 0.0, 1.0)
+        lvl = float(self.engine.s.get("ef_lvl", -120.0))
+        hp = int(p["ef_mode"]) == 1
+        L.text(x + 4, y + 3, "ENV FILTER", scale=2)
+        L.rtext(x + w - 4, y + 3, f"OPEN {amt * 100:.0f}%")
+        L.rtext(x + w - 4, y + 12, "HIGH-PASS" if hp else "LOW-PASS")
+        # filter curve, 30 Hz .. 16 kHz, -30 .. +12 dB
+        ex0, ex1, top, bot = x + 6, x + w - 34, y + 22, y + h - 5
+        n = ex1 - ex0
+        f = 30 * (16000 / 30) ** (np.arange(n) / (n - 1))
+        oct = 7 * p["ef_range"]
+        fc = p["ef_floor"] / 2 ** (amt * oct) if hp else p["ef_floor"] * 2 ** (amt * oct)
+        fc = clamp(fc, 20, 20000)
+        q = 0.55 + 1.25 * p["ef_res"] ** 1.5
+        resp = _bq("hp" if hp else "lp", fc, q, 0, f)
+        span = math.log(16000 / 30)
+        def fx(hz):
+            return ex0 + int(math.log(clamp(hz, 30, 16000) / 30) / span * (n - 1))
+        zero = top + int(12 / 42 * (bot - top))
+        L.hline(ex0, zero, n, dotted=True)
+        self.curve(ex0, zero - np.clip(resp, -30, 12) / 42 * (bot - top))
+        far = p["ef_floor"] / 2 ** oct if hp else p["ef_floor"] * 2 ** oct
+        L.vline(fx(p["ef_floor"]), bot - 3, 4)                 # closed
+        L.vline(fx(far), bot - 3, 4)                            # fully open
+        # input level meter with the threshold mark (-80 .. 0 dB)
+        mx, mw = x + w - 26, 8
+        L.frame(mx, top, mw, bot - top)
+        def my(db):
+            return bot - int((clamp(db, -80, 0) + 80) / 80 * (bot - top))
+        yl = my(lvl)
+        if yl < bot - 1:
+            L.bar(mx + 2, yl, mw - 4, bot - 1 - yl)
+        yt = my(p["ef_thr"])
+        L.hline(mx - 3, yt, mw + 6)
+        L.text(mx + mw + 2, yt - 3, "T")
 
     def draw_mod_graph(self, x, y, w, h):
         L = self.lcd
@@ -3675,7 +3772,12 @@ class App:
         self.footer()
 
     def draw_chain(self):
-        self.fx_page(self.draw_chain_graph)
+        # 1.9.0: seven blocks, so the CHAIN list has one more row: the graph is one text line shorter
+        self.draw_meters(18)
+        x, y, w, h = self.BOX
+        self.draw_chain_graph(x, y, w, h - 11)
+        self.draw_sections(89)
+        self.footer()
 
 
     def draw_mod(self):
@@ -3695,7 +3797,9 @@ class App:
         s = self.engine.s
         x, w, ey = 131, 123, 37
         L.text(x, ey, "STATUS")
-        L.hline(x + L.width("STATUS") + 2, ey + 6, w - L.width("STATUS") - 2, dotted=True)
+        L.hline(x + L.width("STATUS") + 2, ey + 6, w - L.width("STATUS") - 32, dotted=True)
+        L.bar(x + w - 26, ey - 2, 26, 11)                    # 1.9.0: the SET tab has two pages
+        L.text(x + w - 24, ey, "1/2", inv=True)
         if self.engine.threaded:
             no_data = s["cap_open"] and time.time() - self.last_cap_change > 1.5
             in_state = ("NO INPUT" if self.cur_card is None else "OPENING" if not s["cap_open"]
@@ -3733,7 +3837,9 @@ class App:
         self.draw_sections(18)
         x, w, ey = 131, 123, 18
         L.text(x, ey, "ENGINE")
-        L.hline(x + L.width("ENGINE") + 2, ey + 6, w - L.width("ENGINE") - 2, dotted=True)
+        L.hline(x + L.width("ENGINE") + 2, ey + 6, w - L.width("ENGINE") - 32, dotted=True)
+        L.bar(x + w - 26, ey - 2, 26, 11)                    # 1.9.0: the SET tab has two pages
+        L.text(x + w - 24, ey, "2/2", inv=True)
         s = self.engine.s
         rows = [("VERSION", f"{VERSION} {BETA or 'SARTA'}"), ("DSP", "NATIVE C"), ("BLOCK", f"{BLOCK} FR"),
                 ("REALTIME", "YES" if s["rt"] else "NO") if self.engine.threaded else ("OUTPUT", "SDL"),
@@ -4027,7 +4133,7 @@ class App:
     def draw(self):
         self.lcd.clear()
         self.draw_header()
-        {"PLAY": self.draw_play, "FX": self.draw_chain, "CMP": self.draw_cmp, "AMP": self.draw_amp, "EQ": self.draw_eq, "MOD": self.draw_mod, "DLY": self.draw_dly,
+        {"PLAY": self.draw_play, "FX": self.draw_chain, "CMP": self.draw_cmp, "AMP": self.draw_amp, "EQ": self.draw_eq, "FLT": self.draw_flt, "MOD": self.draw_mod, "DLY": self.draw_dly,
          "REV": self.draw_rev, "I/O": self.draw_io, "SET": self.draw_set}[PAGES[self.page]]()
         if self.dialog is not None:
             self.draw_dialog()
@@ -4216,7 +4322,7 @@ class App:
         for fm in (100, 1000, 10000):
             L.vline(ex0 + int(math.log(fm / 30) / math.log(16000 / 30) * (n - 1)), bot - 2, 3)
         self.curve(ex0, mid - np.clip(resp, -15, 15) / 30 * (bot - top))
-        o = order_decode(p["order"])
+        o = full_order(p)
         k = o.index(1)
         where = ("FIRST" if k == 0 else "AFTER " + BLOCKS[o[k - 1]][0])
         L.text(x + 4, y + 3, "EQ")

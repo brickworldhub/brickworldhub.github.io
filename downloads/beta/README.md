@@ -5,6 +5,8 @@ Feedback is very welcome: info@brickworldhub.com
 
 | App | Beta | Consoles | Files |
 |---|---|---|---|
+| BrickLooper – 5-track loop station | 1.6.0 beta 1 | TrimUI Brick, Anbernic RG40XXV | [zip](bricklooper/BrickLooper_v1.6.0_beta1.zip) · [manual (PDF)](bricklooper/BrickLooper_Manual_v1.6.0_beta1.pdf) |
 | BrickSampler – sampler with wave sequencing | 2.1.0 beta 1 | TrimUI Brick, Anbernic RG40XXV | [zip](bricksampler/BrickSampler_v2.1.0_beta1.zip) · [manual (PDF)](bricksampler/BrickSampler_Manual_v2.1.0_beta1.pdf) |
+| BrickTape – 4-track tape recorder | 1.2.0 beta 1 | TrimUI Brick, Anbernic RG40XXV | [zip](bricktape/BrickTape_v1.2.0_beta1.zip) · [manual (PDF)](bricktape/BrickTape_Manual_v1.2.0_beta1.pdf) |
 
 TrimUI, Brick, Anbernic and RG40XXV are trademarks of their owners. BrickWorld is not affiliated with TrimUI or Anbernic.
