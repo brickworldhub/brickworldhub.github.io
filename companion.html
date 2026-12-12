@@ -3,9 +3,9 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>BrickCompanion – a sound source for your analog synth, on the TrimUI Brick (coming soon) | BrickWorld</title>
-<meta name="description" content="BrickCompanion is a free app for the TrimUI Brick that works next to a mono analog synth: a bank of three oscillators with an arpeggiator, sent with one cable into the synth's external audio input. With or without MIDI. Coming soon.">
-<meta property="og:title" content="BrickCompanion (coming soon)">
+<title>BrickCompanion – a sound source for your analog synth, on the TrimUI Brick and Anbernic RG40XXV (free beta) | BrickWorld</title>
+<meta name="description" content="BrickCompanion is a free app for the TrimUI Brick that works next to a mono analog synth: a bank of three oscillators with an arpeggiator, sent with one cable into the synth's external audio input. With or without MIDI. Free beta for the TrimUI Brick and Anbernic RG40XXV.">
+<meta property="og:title" content="BrickCompanion (free beta)">
 <meta property="og:description" content="A sound source for your analog synth, on the TrimUI Brick.">
 <meta property="og:type" content="website">
 <link rel="canonical" href="https://brickworldhub.com/companion.html">
@@ -25,9 +25,11 @@
  "@context": "https://schema.org",
  "@type": "SoftwareApplication",
  "name": "BrickCompanion",
- "description": "A companion app for mono analog synths on the TrimUI Brick: a three-oscillator bank with an arpeggiator, patched into the synth's external audio input. Coming soon.",
+ "description": "A companion app for mono analog synths on the TrimUI Brick: a three-oscillator bank with an arpeggiator, patched into the synth's external audio input. Free beta.",
+ "softwareVersion": "0.5.0 beta 1",
+ "downloadUrl": "https://brickworldhub.com/downloads/beta/brickcompanion/BrickCompanion_v0.5.0_beta1.zip",
  "applicationCategory": "MultimediaApplication",
- "operatingSystem": "KNULLI (TrimUI Brick)",
+ "operatingSystem": "KNULLI (TrimUI Brick, Anbernic RG40XXV)",
  "url": "https://brickworldhub.com/companion.html",
  "image": "https://brickworldhub.com/brickcompanion.jpg",
  "license": "https://www.gnu.org/licenses/gpl-3.0.html",
@@ -60,6 +62,7 @@
     <nav aria-label="On this page">
       <a href="#how">How it works</a>
       <a href="#modes">What it does</a>
+      <a href="#install">Download</a>
       <a href="#roadmap">Next</a>
     </nav>
   </div>
@@ -68,15 +71,15 @@
 <main>
   <section id="top" class="wrap hero">
     <div class="hero-copy">
-      <p class="kicker">For mono analog synths · TrimUI Brick · KNULLI · Coming soon</p>
+      <p class="kicker">For mono analog synths · TrimUI Brick and Anbernic RG40XXV · KNULLI · v0.5.0 beta</p>
       <h1>Patch it<br>into your<br>synth.</h1>
       <p style="max-width:34em">BrickCompanion doesn't play on its own. It works next to your analog synth. The Brick becomes an extra bank of three oscillators, with its own arpeggiator, and you send it with one cable into the synth's external audio input. Your synth's filter and envelopes do the rest.</p>
-      <p style="max-width:34em">I'm testing it now on my own synth. It's not ready to download yet: follow <a href="https://www.instagram.com/brickworld_hub/" rel="noopener" target="_blank">@brickworld_hub</a> on Instagram to know when it's out.</p>
+      <p style="max-width:34em">It's a beta: it works, and I'm still adding things. Try it with your synth and tell me how it goes.</p>
       <div class="ctas">
-        <span class="btn primary" aria-disabled="true">Coming soon</span>
-        <a class="btn" href="https://www.instagram.com/brickworld_hub/" rel="noopener" target="_blank">Follow on Instagram</a>
+        <a class="btn primary" href="/downloads/beta/brickcompanion/BrickCompanion_v0.5.0_beta1.zip" download>Download beta 0.5.0</a>
+        <a class="btn" href="https://github.com/brickworldhub/brickworldhub.github.io/blob/main/downloads/beta/brickcompanion/README.md" rel="noopener" target="_blank">Read me</a>
       </div>
-      <p class="small">It will be free and open source (GPL-3.0), like the other apps.</p>
+      <p class="small">Free and open source (GPL-3.0), like the other apps. The source is inside the zip.</p>
     </div>
     <div>
       <img class="hero-img" src="brickcompanion.jpg" width="1000" height="1250" alt="TrimUI Brick running BrickCompanion on top of an analog synth, with a cable from the Brick into the synth's external input">
@@ -109,18 +112,46 @@
     </div>
   </section>
 
-  <section id="roadmap" class="band alt">
+  <section id="install" class="band alt">
+    <div class="wrap section">
+      <h2>DOWNLOAD AND INSTALL</h2>
+      <div class="compat">
+        <h3>COMPATIBILITY</h3>
+        <dl>
+          <dt>Made for</dt><dd>TrimUI Brick</dd>
+          <dt>Also runs on</dt><dd>Anbernic RG40XXV (same zip)</dd>
+          <dt>System</dt><dd><a href="https://knulli.org/" rel="noopener" target="_blank">KNULLI</a> (tested on KNULLI Scarab)</dd>
+        </dl>
+        <p class="small">The app finds the console by itself and uses its screen and buttons.</p>
+      </div>
+      <div class="ctas">
+        <a class="btn primary" href="/downloads/beta/brickcompanion/BrickCompanion_v0.5.0_beta1.zip" download>Download BrickCompanion 0.5.0 beta</a>
+        <a class="btn" href="https://github.com/brickworldhub/brickworldhub.github.io/blob/main/downloads/beta/brickcompanion/README.md" rel="noopener" target="_blank">Read me</a>
+      </div>
+      <p class="small">BrickCompanion_v0.5.0_beta1.zip · Free, GPL-3.0. The zip has the full source inside. This is a beta: it can have bugs. Tell me how it goes at <a href="mailto:info@brickworldhub.com?subject=BrickCompanion%200.5.0%20beta">info@brickworldhub.com</a>.</p>
+      <p>First, your console needs <a href="https://knulli.org/" rel="noopener" target="_blank">KNULLI</a>, a free system you put on the SD card. Get it and its install guide at <a href="https://knulli.org/" rel="noopener" target="_blank">knulli.org</a>.</p>
+      <ol class="steps">
+        <li><span class="dot">01</span><span>Download the zip and unzip it on your computer.</span></li>
+        <li><span class="dot">02</span><span>Copy <b>BrickCompanion.sh</b>, <b>BrickCompanion.sh.keys</b> and the <b>brickcompanion</b> folder to <b>roms/ports</b> on the SD card. Got an older version? Copy over it, your settings stay.</span></li>
+        <li><span class="dot">03</span><span>Start BrickCompanion from Ports. The first time it unpacks a few files, which takes a few seconds.</span></li>
+      </ol>
+      <p class="note lcd">The sound goes out on the left channel only, for a mono cable. To listen on headphones, set SET &gt; Output to Left+right. Hold SELECT for the controls. If something goes wrong, brickcompanion/log.txt says why.</p>
+    </div>
+  </section>
+
+  <section id="roadmap" class="band">
     <div class="wrap section">
       <h2>NEXT UP</h2>
       <ul class="list roadmap">
-        <li><span>Three-oscillator bank, arpeggiator, play mode, oscilloscope, MIDI in</span><span class="tag">Testing</span></li>
-        <li><span>Modulator for the synth's mod input: bells, metal, growls</span><span class="tag">Testing</span></li>
+        <li><span>Three-oscillator bank, arpeggiator, play mode, oscilloscope, MIDI in</span><span class="tag">Beta 0.5</span></li>
+        <li><span>Runs on the Anbernic RG40XXV too, one zip for both consoles</span><span class="tag">Beta 0.5</span></li>
+        <li><span>Modulator for the synth's mod input: bells, metal, growls</span><span class="tag">Beta 0.5</span></li>
         <li><span>Noise in the oscillator mix, OSC 3 as a modulator, tap tempo</span><span class="tag">Later</span></li>
         <li><span>Noise and textures: white, pink, brown, tape hiss, crackle, your own WAVs</span><span class="tag">Later</span></li>
       </ul>
     </div>
   </section>
-  <section id="feedback" class="band">
+  <section id="feedback" class="band alt">
     <div class="wrap section">
       <h2>HAVE AN IDEA?</h2>
       <p style="max-width:40em">Got an idea for BrickCompanion, or a synth you want it to work with? Tell me.</p>
@@ -131,7 +162,7 @@
     </div>
   </section>
 
-  <section id="get-a-brick" class="band alt">
+  <section id="get-a-brick" class="band">
     <div class="wrap section">
       <div class="brick-box">
         <img src="trimui-brick-colours.jpg" width="1200" height="900" alt="Four TrimUI Brick consoles in purple, white, red and black on a dark grey surface" loading="lazy">
