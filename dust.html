@@ -1,0 +1,165 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BrickDust – a playable granular synth for the TrimUI Brick (MIDI, out 25 December) | BrickWorld</title>
+<meta name="description" content="BrickDust is a free granular synth for the TrimUI Brick that you play like an instrument. Every MIDI note gets its own cloud of grains, in tune, so chords work. MIDI clock sync, hold for drones. Free and open source, out on 25 December.">
+<meta property="og:title" content="BrickDust – a granular synth you can play (out 25 December)">
+<meta property="og:description" content="A playable granular synth for the TrimUI Brick: your notes, your chords, in time with MIDI clock.">
+<meta property="og:type" content="website">
+<link rel="canonical" href="https://brickworldhub.com/dust.html">
+<meta property="og:url" content="https://brickworldhub.com/dust.html">
+<meta property="og:image" content="https://brickworldhub.com/brickdust.jpg">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="theme-color" content="#120800">
+<link rel="icon" href="favicon.ico" sizes="48x48">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Doto:wght@800;900&family=IBM+Plex+Mono:wght@400;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+<script type="application/ld+json">
+{
+ "@context": "https://schema.org",
+ "@type": "SoftwareApplication",
+ "name": "BrickDust",
+ "description": "A playable granular synthesizer for the TrimUI Brick handheld. Every MIDI note plays its own cloud of grains in tune with the key, so chords and progressions work. Grains can sync to MIDI clock (1/4 to 1/32, triplets), with hold for drones and a PLAY page to move the grains with the D-pad. Free and open source. Out on 25 December 2026.",
+ "keywords": "granular synth, granular synthesizer, MIDI granular synth, handheld synth, TrimUI Brick, KNULLI",
+ "applicationCategory": "MultimediaApplication",
+ "applicationSubCategory": "Granular synthesizer",
+ "operatingSystem": "KNULLI (TrimUI Brick)",
+ "url": "https://brickworldhub.com/dust.html",
+ "image": "https://brickworldhub.com/brickdust.jpg",
+ "license": "https://www.gnu.org/licenses/gpl-3.0.html",
+ "isAccessibleForFree": true,
+ "author": {"@type": "Person", "name": "Alessandro Pietrosanti"},
+ "isPartOf": {"@type": "WebSite", "name": "BrickWorld", "url": "https://brickworldhub.com/"}
+}
+</script>
+</head>
+<body>
+
+<header class="site-header">
+  <div class="wrap">
+    <a class="logo" href="index.html">BRICKWORLD</a>
+    <nav aria-label="Main">
+      <a href="sampler.html">BrickSampler</a>
+      <a href="looper.html">BrickLooper</a>
+      <a href="tape.html">BrickTape</a>
+      <a href="fx.html">BrickFX</a>
+      <a href="ambientfx.html">BrickAmbientFX</a>
+      <a href="companion.html">BrickCompanion</a>
+      <a href="phy.html">BrickPHY</a>
+      <a href="dust.html" aria-current="page">BrickDust</a>
+      <a href="index.html#about">About</a>
+    </nav>
+  </div>
+</header>
+<div class="subnav">
+  <div class="wrap">
+    <span class="name">BRICKDUST</span>
+    <nav aria-label="On this page">
+      <a href="#why">Why</a>
+      <a href="#sounds">What it does</a>
+      <a href="#screens">Screens</a>
+    </nav>
+  </div>
+</div>
+
+<main>
+  <section id="top" class="wrap hero">
+    <div class="hero-copy">
+      <p class="kicker">Granular synth · TrimUI Brick · KNULLI · Coming 25 December</p>
+      <h1>Grains<br>you can<br>play.</h1>
+      <p style="max-width:34em">BrickDust is a granular synth made to be played. Your notes, your chords, your progressions, in time with the rest of your gear.</p>
+      <p style="max-width:34em">I'm testing it now, and it comes out on Christmas Day, 25 December. Follow <a href="https://www.instagram.com/brickworld_hub/" rel="noopener" target="_blank">@brickworld_hub</a> on Instagram to know when it's out.</p>
+      <div class="ctas">
+        <span class="btn primary" aria-disabled="true">Coming soon</span>
+        <a class="btn" href="https://www.instagram.com/brickworld_hub/" rel="noopener" target="_blank">Follow on Instagram</a>
+      </div>
+      <p class="small">It will be free and open source (GPL-3.0), like the other apps.</p>
+    </div>
+    <div>
+      <img class="hero-img" src="brickdust.jpg" width="1000" height="1250" alt="BrickDust, a playable granular synth, on the TrimUI Brick: the PLAY page with a C major chord and the grains moving through the sample">
+    </div>
+  </section>
+
+  <section id="why" class="band alt">
+    <div class="wrap section">
+      <h2>WHY PLAYABLE</h2>
+      <p style="max-width:40em">A lot of granular music I hear plays by itself, often long drones. It sounds beautiful, but I can't put it into my own songs, and I don't want to build a whole track around one app. That's not how I make music.</p>
+      <p style="max-width:40em">So I made the granular synth I was missing: one I can play like an instrument, with a MIDI keyboard, next to my other gear.</p>
+    </div>
+  </section>
+
+  <section id="sounds" class="band">
+    <div class="wrap section">
+      <h2>WHAT IT DOES</h2>
+      <div class="features">
+        <div class="feature"><h3>EVERY NOTE, ITS OWN CLOUD</h3><p>Each key on your MIDI keyboard plays its own cloud of grains, tuned to that key. Chords and progressions just work. Press HOLD and it keeps playing, for a drone when you want one.</p></div>
+        <div class="feature"><h3>IN TIME</h3><p>The grains can follow MIDI clock, from 1/4 down to 1/32, triplets too. Press Start and they come back in on the first beat.</p></div>
+        <div class="feature"><h3>PLAY PAGE</h3><p>Move the grains through the sample with the D-pad and play a chord with A B X Y. No keyboard needed.</p></div>
+        <div class="feature"><h3>YOUR OWN SOUNDS</h3><p>Record your own sound straight into BrickDust, from a USB audio device or the Brick's mic, and play it right away.</p></div>
+      </div>
+    </div>
+  </section>
+
+  <section id="screens" class="band alt">
+    <div class="wrap section">
+      <h2>SCREENS</h2>
+      <div class="features">
+        <figure class="feature" style="margin:0"><img src="brickdust-play.png" width="1024" height="768" style="width:100%;height:auto;display:block" loading="lazy" alt="BrickDust PLAY page: grain position and density on an XY pad, and a C major chord on the A B X Y buttons"><figcaption class="small" style="margin-top:10px">PLAY: move the grains, play a chord.</figcaption></figure>
+        <figure class="feature" style="margin:0"><img src="brickdust-grain.png" width="1024" height="768" style="width:100%;height:auto;display:block" loading="lazy" alt="BrickDust GRAIN page: sample, root note, position, spray, size, density, sync and the waveform of the sample"><figcaption class="small" style="margin-top:10px">GRAIN: shape the grains of your sample.</figcaption></figure>
+      </div>
+    </div>
+  </section>
+
+  <section id="feedback" class="band">
+    <div class="wrap section">
+      <h2>HAVE AN IDEA?</h2>
+      <p style="max-width:40em">Got an idea for BrickDust, or a sound you would like to play with it? Tell me.</p>
+      <div class="ctas">
+        <a class="btn primary" href="https://github.com/brickworldhub/brickworldhub.github.io/discussions/new?category=ideas" rel="noopener" target="_blank">Share an idea</a>
+      </div>
+      <p class="small">It goes to GitHub. No GitHub account? Email me at <a href="mailto:info@brickworldhub.com?subject=BrickDust%20feedback">info@brickworldhub.com</a>.</p>
+    </div>
+  </section>
+
+  <section id="get-a-brick" class="band alt">
+    <div class="wrap section">
+      <div class="brick-box">
+        <img src="trimui-brick-colours.jpg" width="1200" height="900" alt="Four TrimUI Brick consoles in purple, white, red and black on a dark grey surface" loading="lazy">
+        <div class="brick-copy">
+          <h2>NO BRICK YET?</h2>
+          <p>BrickDust will run on the TrimUI Brick, a small handheld console, with <a href="https://knulli.org/" rel="noopener" target="_blank">KNULLI</a> on its SD card. KNULLI is free: download it and follow the install guide at knulli.org. The app will be free: the Brick is the only thing you need to buy.</p>
+          <ul class="brick-specs">
+            <li>3.2" screen, 1024 × 768</li>
+            <li>USB-C for audio interfaces, USB synths and MIDI keyboards</li>
+            <li>Headphone jack out</li>
+            <li>3000 mAh battery, 159 g</li>
+            <li>White, black, red or purple</li>
+          </ul>
+          <div class="ctas">
+            <a class="btn primary" href="https://s.click.aliexpress.com/e/_c4ahArVf" rel="sponsored nofollow noopener" target="_blank">Buy on AliExpress</a>
+            <a class="btn" href="https://link.amazon/B07K0RcVx" rel="sponsored nofollow noopener" target="_blank">Buy on Amazon</a>
+          </div>
+          <p class="small">Check today's price on AliExpress or Amazon. These are affiliate links: if you buy through them, I get a small commission and you pay the same price. It helps me keep the apps free. As an Amazon Associate I earn from qualifying purchases.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer class="site-footer band">
+  <div class="wrap">
+    <a class="logo dot" href="index.html">BRICKWORLD</a>
+    <span>Made by Alessandro Pietrosanti · <a href="mailto:info@brickworldhub.com">info@brickworldhub.com</a> · <a href="https://www.instagram.com/brickworld_hub/" rel="me noopener" target="_blank">Instagram</a> · <a href="https://ko-fi.com/brickworld" rel="noopener" target="_blank">Support on Ko-fi</a></span>
+    <p class="legal">Free and open source under the <a href="https://www.gnu.org/licenses/gpl-3.0.html" rel="noopener" target="_blank">GPL-3.0</a> licence. TrimUI, Brick, Anbernic and RG40XXV are trademarks of their owners. BrickWorld is not affiliated with TrimUI or Anbernic. <a href="privacy.html">Privacy</a> · <a href="#" data-cookie-settings>Cookie settings</a></p>
+  </div>
+</footer>
+
+<script src="consent.js"></script>
+</body>
+</html>
