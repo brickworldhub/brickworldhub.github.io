@@ -1,0 +1,17 @@
+BrickDust v0.4.0 Xmas beta - TrimUI Brick (KNULLI)
+
+1. Copy everything in this folder (BrickDust.sh, the .keys files and the
+   brickdust folder) to roms/ports on the SD card.
+2. Optional: connect a USB MIDI keyboard and / or a USB audio card to the
+   console's USB-C port (both together need a USB hub).
+3. Start BrickDust from Ports. The first start unpacks NumPy (a few seconds).
+4. On Windows, use "Eject" before you take the SD card out.
+
+Your own WAV files: brickdust/samples/user. Takes you record on the REC page
+go to brickdust/samples/recordings. BrickDust also sees the samples and
+recordings of BrickSampler, if it is in roms/ports too.
+X opens PLAY, Y is HOLD. Hold SELECT for the controls. SELECT + START closes the app.
+If something goes wrong, brickdust/log.txt says why.
+
+TrimUI, Brick, Anbernic and RG40XXV are trademarks of their owners.
+BrickWorld is not affiliated with TrimUI or Anbernic.

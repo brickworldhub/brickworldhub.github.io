@@ -122,3 +122,4 @@ span.btn[aria-disabled="true"]{cursor:default}
 .beta{border:1px dashed var(--accent);border-radius:4px;padding:20px 24px;margin:8px 0 32px;max-width:640px;display:flex;flex-direction:column;gap:12px}
 .beta h3{font-family:'Doto',monospace;font-weight:900;color:var(--accent);font-size:22px;margin:0}
 .beta p{margin:0}
+[hidden]{display:none !important}
