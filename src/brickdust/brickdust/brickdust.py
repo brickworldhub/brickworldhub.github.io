@@ -61,8 +61,8 @@ os.environ.setdefault("PYGAME_HIDE_SUPPORT_PROMPT", "1")
 import pygame
 
 APP_NAME = "BRICKDUST"
-VERSION = "0.4.0"
-BETA = "XMAS BETA"                   # e.g. "BETA 1" for a test version, "" for a final release
+VERSION = "0.4.1"
+BETA = "BETA 3"                   # e.g. "BETA 1" for a test version, "" for a final release
 SR = 48000
 BLOCK = 128                     # native processing block: 2.7 ms
 SCREEN_W, SCREEN_H = 1024, 768
@@ -154,8 +154,9 @@ P_SPRAY = Param("spray", "Spray", "lin", 0, 1, 0.01,
                 lambda v: "Off" if v < 0.005 else f"{v ** 1.5 * 2000:.0f} ms")      # +- how far grains scatter
 P_SIZE = Param("size", "Size", "lin", 0, 1.30103, 0.01, f_size)          # 5 ms .. 2 s
 P_DENS = Param("dens", "Density", "lin", 0, 1, 0.01, f_dens)
+P_GPITCH = Param("gpitch", "Pitch", "lin", -24, 12, 1, lambda v: "0 st" if abs(v) < 0.5 else f"{v:+.0f} st")
 P_DMODE = Param("dmode", "Density by", "enum", opts=["Per second", "Overlap"])
-P_SMOOTH = Param("smooth", "Smooth", "enum", opts=["Off", "On"])
+P_SMOOTH = Param("smooth", "Smooth", "lin", 0, 1, 0.05)        # 0..100%: the share of grains in phase
 P_SYNC = Param("sync", "Sync", "enum", opts=SYNC_NAMES)
 P_PRAND = Param("prand", "Pitch rnd", "lin", 0, 12, 0.1, f_semi)
 P_REV = Param("rev", "Reverse", "lin")
@@ -197,7 +198,7 @@ ENGINE_KEYS = ["pos", "spray", "size", "dens", "sync", "prand", "rev", "gatt", "
                "tune", "bend", "volume", "hold", "sustain", "wheel", "bpm", "clock", "jump", "jrate", "grel",
                "root_b", "root_c", "root_d", "vx", "vy", "scan", "stime",
                "l1shape", "l1rate", "l1sync", "l1depth", "l1tgt", "l2shape", "l2rate", "l2sync", "l2depth", "l2tgt",
-               "ftype", "cut", "res", "fxon", "gmax", "live", "freeze", "lfb", "lmix", "lback", "dmode", "smooth"]
+               "ftype", "cut", "res", "fxon", "gmax", "live", "freeze", "lfb", "lmix", "lback", "dmode", "smooth", "gpitch", "mon", "vmute", "lgb", "lgc", "lgd"]
 STATUS_KEYS = ["out_pk", "load", "underruns", "play_open", "rt", "voices", "grains", "bpm", "ext", "clock_run",
                "beat", "play_buffer", "play_period", "sample_len", "pos_eff",
                "lfo1", "lfo2", "vx_eff", "vy_eff", "cut_eff", "len_b", "len_c", "len_d", "fx_running",
@@ -206,18 +207,21 @@ PATCH_KEYS = ["pos", "spray", "size", "dens", "sync", "prand", "rev", "gatt", "g
               "att", "dec", "sus", "rel", "oct", "fine", "vlevel", "vdens", "wspray", "level", "jump", "jrate",
               "root_b", "root_c", "root_d", "vx", "vy", "scan", "stime",
               "l1shape", "l1rate", "l1sync", "l1depth", "l1tgt", "l2shape", "l2rate", "l2sync", "l2depth", "l2tgt",
-              "ftype", "cut", "res", "dmode", "smooth"]
+              "ftype", "cut", "res", "dmode", "smooth", "gpitch", "lgb", "lgc", "lgd"]
 
 INIT_PATCH = dict(name="INIT", sample="brickdust/samples/factory/dust_pad_C3.wav", root=48, pos=0.5, spray=0.1,
                   size=0.6, dens=0.55, sync=0, prand=0.0, rev=0.0, gatt=0.5, grel=0.5, spread=0.5, drift=0.0, att=0.08,
                   dec=0.4, sus=1.0, rel=0.8, oct=0, fine=0, vlevel=0.5, vdens=0.0, wspray=0.5, level=0.8,
-                  jump=0.0, jrate=2, dmode=0, smooth=0,
+                  jump=0.0, jrate=2, dmode=0, smooth=0, gpitch=0,
                   sample_b="", root_b=60, sample_c="", root_c=60, sample_d="", root_d=60, vx=0.0, vy=0.0, stick=0,
                   scan=0, stime=9, l1shape=0, l1rate=0.5, l1sync=0, l1depth=0.0, l1tgt=0,
                   l2shape=6, l2rate=0.2, l2sync=0, l2depth=0.0, l2tgt=0, ftype=0, cut=20000.0, res=0.2,
                   rev_type=0, rev_decay=0.7, rev_pre=0.03, rev_damp=0.45, rev_locut=120.0, rev_mod=0.4, rev_color=0.8,
                   rev_mix=0.35, rev_shift=12, gl_on=0, gl_rate=4.0, gl_sync=11, gl_chance=0.5, gl_int=0.5, gl_mix=0.6,
-                  gl_trig=0, gl_events=-1)
+                  gl_trig=0, gl_events=-1, lgb=1.0, lgc=1.0, lgd=1.0,
+                  eq_on=0, eq_lcut=20.0, eq_low=0.0, eq_lmid=0.0, eq_lmidf=800.0, eq_high=0.0, eq_hcut=20000.0,
+                  mod_type=0, mod_rate=0.5, mod_sync=0, mod_depth=0.5, mod_color=0.5, mod_mix=0.5,
+                  dly_type=0, dly_time=0.48, dly_sync=0, dly_fb=0.4, dly_mix=0.3, dly_mode=1)
 
 
 WIN_FADES = {0: (0.5, 0.5), 1: (0.25, 0.25), 2: (0.5, 0.5), 3: (0.02, 0.98)}   # beta 1-2 Window -> fades
@@ -415,7 +419,7 @@ def load_lib():
                      ("eng_note_on", [vp, ci, ci]), ("eng_note_off", [vp, ci]), ("eng_all_off", [vp]),
                      ("eng_release_latched", [vp]), ("eng_midi_rt", [vp, ci]),
                      ("eng_set_sample", [vp, vp, vp, ci]), ("eng_set_output", [vp, cs]),
-                     ("eng_set_layer", [vp, ci, vp, vp, ci]), ("eng_set_fx", [vp, vp, vp]),
+                     ("eng_set_layer", [vp, ci, vp, vp, ci]), ("eng_set_fx", [vp, vp, vp]), ("eng_set_fx2", [vp, vp]),
                      ("eng_preview", [vp, vp, ci]), ("eng_live_push", [vp, vp, ci]), ("eng_live_voice", [vp, ci])):
         f = getattr(lib, fn)
         f.restype, f.argtypes = None, args
@@ -597,8 +601,12 @@ class FxEngine:
             lib.eng_status.restype, lib.eng_status.argtypes = ci, [vp, vp, ci]
             self.lib = lib
             self.h = lib.eng_create(SR, BLOCK)
+            self.h2 = lib.eng_create(SR, BLOCK)          # a second one, first in the chain: EQ, MOD, DELAY
+            self.pbuf2 = np.zeros(len(BAFX_KEYS), np.float32)
+            self.sent2 = None
             fn = C.cast(lib.eng_process, C.c_void_p).value
             engine.lib.eng_set_fx(engine.h, fn, self.h)
+            engine.lib.eng_set_fx2(engine.h, self.h2)
             self.ok = True
             print(f"fx: BrickAmbientFX engine {name} (version {lib.bafx_version()}) for reverb and glitch", flush=True)
         except Exception as e:
@@ -619,6 +627,26 @@ class FxEngine:
             self.pbuf[:] = t
             self.lib.eng_set_params(self.h, self.pbuf.ctypes.data)
             self.sent = t
+        # the second chain: EQ -> MOD -> DELAY (the delay and the mod can follow the tempo)
+        v = dict(BAFX_BASE)
+        if p["eq_on"]:
+            v.update(eq_type=1, eq_lcut=p["eq_lcut"], eq_low=p["eq_low"], eq_lmid=p["eq_lmid"], eq_lmidf=p["eq_lmidf"],
+                     eq_high=p["eq_high"], eq_hcut=p["eq_hcut"])
+        if p["mod_type"]:
+            ms = NOTE_SYNC[int(p["mod_sync"])][1]
+            rate = (bpm / 60.0) / ms if ms else p["mod_rate"]
+            v.update(mod_type=int(p["mod_type"]), mod_rate=rate, mod_depth=p["mod_depth"], mod_color=p["mod_color"],
+                     mod_mix=p["mod_mix"])
+        if p["dly_type"]:
+            ds = NOTE_SYNC[int(p["dly_sync"])][1]
+            tm = min(4.0, 60.0 / bpm * ds) if ds else p["dly_time"]
+            v.update(dly_type=int(p["dly_type"]), dly_time=tm, dly_fb=p["dly_fb"], dly_mix=p["dly_mix"],
+                     dly_mode=int(p["dly_mode"]))
+        t = tuple(float(v[k]) for k in BAFX_KEYS)
+        if t != self.sent2:
+            self.pbuf2[:] = t
+            self.lib.eng_set_params(self.h2, self.pbuf2.ctypes.data)
+            self.sent2 = t
 
     def status(self):
         """(glitch event playing now, 0 = none)"""
@@ -1304,7 +1332,7 @@ class Recorder:
         x = x * self.app.ui["rec_gain"]
         pk = float(np.abs(x).max()) if len(x) else 0.0
         self.level = max(self.level * 0.85, pk)
-        if self.app.ui.get("live") and self.usb and len(x):     # LIVE: the grains play on this input
+        if (self.app.ui.get("live") or self.app.monitor_on()) and self.usb and len(x):   # LIVE, or the REC monitor
             self.app.engine.live_push(x)
         if self.recording:
             self.chunks.append(x)
@@ -1724,7 +1752,10 @@ P_ROOT_D = Param("root_d", "D root", "root", 0, 127, 1, note_name)
 P_VX = Param("vx", "Vector X", "lin")
 P_VY = Param("vy", "Vector Y", "lin")
 P_STICK = Param("stick", "PLAY XY", "enum", opts=["Grains", "Vector"])
-LAYER_PARAMS = [P_SAMPLE_B, P_ROOT_B, P_SAMPLE_C, P_ROOT_C, P_SAMPLE_D, P_ROOT_D, P_VX, P_VY, P_STICK]
+P_LGB = Param("lgb", "B level", "lin", 0, 2, 0.02)
+P_LGC = Param("lgc", "C level", "lin", 0, 2, 0.02)
+P_LGD = Param("lgd", "D level", "lin", 0, 2, 0.02)
+LAYER_PARAMS = [P_SAMPLE_B, P_ROOT_B, P_LGB, P_SAMPLE_C, P_ROOT_C, P_LGC, P_SAMPLE_D, P_ROOT_D, P_LGD, P_VX, P_VY, P_STICK]
 
 # MOVE (0.2): scan and two LFOs
 SCAN_NAMES = ["Off", "Forward", "Backward", "There & back"]
@@ -1753,7 +1784,7 @@ def lfo_order(n):
     return [tgt, sh, rate, depth, sync]
 
 
-MOVE_PARAMS = [P_SCAN, P_STIME] + lfo_params(1) + lfo_params(2)
+MOVE_PARAMS = lfo_params(1) + lfo_params(2)              # Scan moved to GRAIN (user, 2026-12-26)
 # MOVE_GRAPHIC: the knobs version (draw_move_graphic, lfo_order) is kept for later; on the Brick it was too slow
 MOVE_GRAPHIC = False
 
@@ -1779,6 +1810,33 @@ GL_PARAMS = [Param("gl_on", "Glitch", "enum", opts=["Off", "On"]),
              Param("gl_trig", "Trigger", "enum", opts=["Clock", "Attack", "Both"]),
              Param("gl_events", "Events", "events")]
 FX_PARAMS = REV_PARAMS + GL_PARAMS
+# FX2 (0.4.1): EQ, MOD and DELAY from BrickAmbientFX, in a second chain before the glitch and the reverb
+def _fdb(v): return f"{v:+.1f} dB" if abs(v) < 10 else f"{v:+.0f} dB"
+def _flo(v): return "Off" if v <= 21 else f"{v:.0f} Hz"
+def _fhi(v): return "Off" if v >= 19900 else (f"{v / 1000:.1f} kHz" if v < 10000 else f"{v / 1000:.0f} kHz")
+MOD2_TYPES = ["Off", "Chorus", "Ensemble", "Flanger", "Phaser", "Tremolo", "Auto-pan", "Vibrato"]
+DLY_TYPES = ["Off", "Digital", "Tape", "Analog", "Dual", "Reverse", "Shimmer"]
+EQ_PARAMS = [Param("eq_on", "EQ", "enum", opts=["Off", "On"]),
+             Param("eq_lcut", "Low cut", "freq", 20, 1000, 0.06, _flo),
+             Param("eq_low", "Low", "lin", -15, 15, 0.5, _fdb),
+             Param("eq_lmid", "Mid", "lin", -15, 15, 0.5, _fdb),
+             Param("eq_lmidf", "Mid freq", "freq", 100, 5000, 0.06, f_hz),
+             Param("eq_high", "High", "lin", -15, 15, 0.5, _fdb),
+             Param("eq_hcut", "High cut", "freq", 1000, 20000, 0.06, _fhi)]
+MOD2_PARAMS = [Param("mod_type", "Mod", "enum", opts=MOD2_TYPES),
+               Param("mod_rate", "Rate", "freq", 0.05, 20.0, 0.05, lambda v: f"{v:.2f} Hz"),
+               Param("mod_sync", "Sync", "enum", opts=[n for n, _ in NOTE_SYNC]),
+               Param("mod_depth", "Depth", "lin", 0, 1, 0.02),
+               Param("mod_color", "Color", "lin", 0, 1, 0.02),
+               Param("mod_mix", "Mix", "lin", 0, 1, 0.02)]
+DLY_PARAMS = [Param("dly_type", "Delay", "enum", opts=DLY_TYPES),
+              Param("dly_time", "Time", "freq", 0.02, 4.0, 0.03, lambda v: f"{v * 1000:.0f} ms" if v < 1 else f"{v:.2f} s"),
+              Param("dly_sync", "Sync", "enum", opts=[n for n, _ in NOTE_SYNC]),
+              Param("dly_fb", "Feedback", "lin", 0, 1, 0.02),
+              Param("dly_mix", "Mix", "lin", 0, 1, 0.02),
+              Param("dly_mode", "Mode", "enum", opts=["Stereo", "Ping-pong", "Mono"])]
+FX2_COLS = [[("EQ", EQ_PARAMS), ("DELAY", DLY_PARAMS)], [("MOD", MOD2_PARAMS)]]
+FX2_PARAMS = EQ_PARAMS + DLY_PARAMS + MOD2_PARAMS
 P_RECORD = Param("record", "Record", "action", scope="ui")
 P_SOURCE = Param("rec_source", "Source", "source", scope="ui")
 P_INPUT = Param("rec_input", "USB input", "usbinput", scope="ui")
@@ -1792,26 +1850,53 @@ P_LFB = Param("lfb", "Feedback", "lin", 0, 0.95, 0.01, scope="ui")
 P_LMIX = Param("lmix", "Dry / wet", "lin", 0, 1, 0.02, lambda v: f"{v * 100:.0f}% wet", scope="ui")
 P_LBACK = Param("lback", "Back in time", "lin", 0, 1, 0.02,
                 lambda v: "Now" if v < 0.005 else f"{v * v * 14:.2f} s", scope="ui")
-REC_PARAMS = [P_RECORD, P_SOURCE, P_INPUT, P_CHANNEL, P_RGAIN, P_RNORM]
+P_MON = Param("monitor", "Monitor", "enum", opts=["Off", "On"], scope="ui")
+REC_PARAMS = [P_RECORD, P_SOURCE, P_INPUT, P_CHANNEL, P_RGAIN, P_RNORM, P_MON]
 # GRAIN starts with LIVE. Off: the sample rows. On: no Sample / Position; Back in time, Dry / wet, Freeze instead.
-GRAIN_SAMPLE = [P_LIVE] + GRAIN_PARAMS
-GRAIN_LIVE = [P_LIVE, P_ROOT, P_LBACK, P_LMIX, P_FREEZE] + [q for q in GRAIN_PARAMS if q.key not in ("sample", "root", "pos", "rev")]
+def _grain_rows():
+    out = []
+    for q in GRAIN_PARAMS:
+        out.append(q)
+        if q.key == "pos":
+            out += [P_SCAN, P_STIME]              # how the position moves, right under it
+        elif q.key == "spray":
+            out.append(P_GPITCH)                  # grain pitch, -24 .. +12
+    return out
+
+
+GRAIN_SAMPLE = [P_LIVE] + _grain_rows()
+_GP = {q.key: q for q in GRAIN_SAMPLE + [P_LBACK, P_LMIX, P_FREEZE]}
+# GRAIN in two columns with one-word groups (user, 2026-12-26); UP / DOWN go down the left column, then the right
+GRAIN_COLS_SAMPLE = [[("SOUND", ["live", "sample", "root"]),
+                      ("WHERE", ["pos", "scan", "stime", "spray", "jump", "jrate", "drift"])],
+                     [("GRAIN", ["size", "gpitch", "prand", "rev", "gatt", "grel", "smooth"]),
+                      ("AMOUNT", ["dens", "dmode", "sync"])]]
+GRAIN_COLS_LIVE = [[("SOUND", ["live", "root"]), ("LIVE", ["lback", "lmix", "freeze"]),
+                    ("WHERE", ["spray", "jump", "jrate", "drift"])],
+                   [("GRAIN", ["size", "gpitch", "prand", "gatt", "grel", "smooth"]),
+                    ("AMOUNT", ["dens", "dmode", "sync"])]]
+
+
+def _flat(cols):
+    return [_GP[k] for col in cols for _, keys in col for k in keys]
+GRAIN_LIVE = [P_LIVE, P_ROOT, P_LBACK, P_LMIX, P_FREEZE] + [q for q in _grain_rows()
+                                                             if q.key not in ("sample", "root", "pos", "rev", "scan", "stime")]
 # what LIVE puts in the sound when it goes on (the sound you had comes back when it goes off) - user, 2026-12-17
 LIVE_DEFAULTS = dict(root=48, spray=0.1699, size=0.5, dens=0.5421, dmode=1, smooth=1, sync=0, jump=0.11, jrate=7,
                      prand=0.0, rev=0.0, gatt=0.75, grel=0.70, drift=0.0)
 # root C3, spray 140 ms, size 50 ms, density x5.6 overlap, smooth on, sync free, jump 11% every 0.1 s, pitch rnd off,
 # reverse 0 (hidden in LIVE), grain attack 75%, release 70%, drift 0; Back in time Now, 100% wet, Freeze off
 LIVE_UI_DEFAULTS = dict(lback=0.0, lmix=1.0, freeze=0)
-PAGES = ["GRAIN", "VOICE", "LAYER", "MOVE", "FX", "REC", "SET"]
+PAGES = ["GRAIN", "VOICE", "LAYER", "MOVE", "FX1", "FX2", "REC", "SET"]   # FX1 then FX2 = the order of the chain
 PAGE_PARAMS = {"GRAIN": GRAIN_SAMPLE, "VOICE": VOICE_PARAMS, "LAYER": LAYER_PARAMS, "MOVE": MOVE_PARAMS,
-               "FX": FX_PARAMS, "REC": REC_PARAMS, "SET": SET_PARAMS}
-PAGE_TITLES = {"GRAIN": "GRAINS", "VOICE": "VOICE", "LAYER": "LAYERS", "MOVE": "MOVEMENT", "FX": "REVERB",
-               "REC": "RECORD / LIVE", "SET": "SETTINGS"}
+               "FX1": FX2_PARAMS, "FX2": FX_PARAMS, "REC": REC_PARAMS, "SET": SET_PARAMS}
+PAGE_TITLES = {"GRAIN": "GRAINS", "VOICE": "VOICE", "LAYER": "LAYERS", "MOVE": "MOVEMENT", "FX1": "EQ MOD DELAY", "FX2": "REVERB",
+               "REC": "RECORD", "SET": "SETTINGS"}
 USER_FILE = os.path.join(HERE, "user_presets.json")
 NPRESET, FIRST_USER = 128, 16
 LEARN_KINDS = ("lin", "freq", "time", "enum", "octave", "root", "syncsw")
 ALL_PARAMS = {}
-for _ps in (GRAIN_LIVE, GRAIN_SAMPLE, VOICE_PARAMS, LAYER_PARAMS, MOVE_PARAMS, FX_PARAMS, REC_PARAMS):
+for _ps in (GRAIN_LIVE, GRAIN_SAMPLE, VOICE_PARAMS, LAYER_PARAMS, MOVE_PARAMS, FX_PARAMS, FX2_PARAMS, REC_PARAMS):
     for _p in _ps:
         ALL_PARAMS.setdefault(_p.key, _p)
 NAME_CHARS_P = NAME_CHARS + " "
@@ -1878,10 +1963,10 @@ class App:
         self.outputs_t = time.time()
         names = [d for _, d in self.outputs]
         print("outputs:", ", ".join(f"{a} = {b}" for a, b in self.outputs), flush=True)
-        if self.ui["output"] not in names:
-            if self.ui["output"] != BRICK_OUT:
-                print(f"output: saved {self.ui['output']} not found, using the internal output", flush=True)
-            self.ui["output"] = BRICK_OUT
+        # safe start (user, 2026-12-26): audio always starts on the internal in / out; the saved USB card
+        # comes back right after the start, if it is there (restore_usb)
+        self.want_output, self.want_source = self.ui["output"], self.ui["rec_source"]
+        self.usb_restore_t = time.time() + 0.8
         self.fx = FxEngine(self.engine)
         self.cache = {}                 # sample path -> (L, R, overview) ; a few kept
         self.cur_sample = None
@@ -1892,7 +1977,7 @@ class App:
         self.splash("2/3  Loading the sample")
         self.load_patch_sample()
         if ON_DEVICE or AUDIO_BACKEND == "alsa":
-            if not self.engine.start_alsa(self.ui["output"], LATENCY_FRAMES[self.ui["latency"]]):
+            if not self.engine.start_alsa(BRICK_OUT, LATENCY_FRAMES[self.ui["latency"]]):
                 print("audio: libasound not usable", flush=True)
         elif not args.no_audio:
             self.audio = DesktopAudio(self.engine)
@@ -1909,12 +1994,8 @@ class App:
         self.rec_full = False
         self.dialog = None
         self.last_take_peaks = None
-        src = self.ui["rec_source"]
-        if src == "internal" and not internal_mic_available():
-            cards = capture_cards()
-            src = cards[0][0] if cards else "none"
-            self.ui["rec_source"] = src
-        self.recorder.set_source(src, self.ui["rec_channel"], self.ui["rec_input"])
+        self.recorder.set_source("internal" if internal_mic_available() else "none",
+                                 self.ui["rec_channel"], self.ui["rec_input"])
         self.splash("3/3  Starting MIDI")
         self.midi = Midi(self)
         if self.engine.threaded:
@@ -2035,7 +2116,7 @@ class App:
     def load_settings(self):
         self.ui = dict(display=0, latency=0, tune=0, volume=0.85, bendrange=2, output=BRICK_OUT, clock=0, bpm=120,
                        midich=0, chord=0, play_root=48, preset=0, rec_source="internal", rec_channel=2, rec_input=0,
-                       rec_inputs={}, rec_gain=1.0, rec_norm=1, gmax=2, ccmap={}, live=0, freeze=0, lfb=0.0, lmix=1.0, lback=0.0)
+                       rec_inputs={}, rec_gain=1.0, rec_norm=1, gmax=2, ccmap={}, live=0, freeze=0, lfb=0.0, lmix=1.0, lback=0.0, monitor=1)
         self.user = {}
         try:
             with open(USER_FILE) as f:
@@ -2082,6 +2163,7 @@ class App:
         u["lfb"] = 0.0                        # Feedback removed from the pages (user, 2026-12-17)
         u["lmix"] = float(clamp(float(u["lmix"]), 0, 1))
         u["lback"] = float(clamp(float(u["lback"]), 0, 1))
+        u["monitor"] = int(clamp(int(u["monitor"]), 0, 1))
         base = self.preset_params(u["preset"])
         self.base = self.make_patch(base, u["preset"])
         self.work = dict(self.base)
@@ -2306,7 +2388,12 @@ class App:
                 work = dict(self.work)
                 if self.live_backup:                                   # LIVE starts off next time
                     work.update(self.live_backup)
-                json.dump({"version": VERSION, "ui": self.ui, "work": work}, f, indent=1)
+                ui = dict(self.ui)
+                if getattr(self, "keep_output", None):              # a USB card that wasn't there this time:
+                    ui["output"] = self.keep_output                 # remembered for the next start
+                if getattr(self, "keep_source", None):
+                    ui["rec_source"] = self.keep_source
+                json.dump({"version": VERSION, "ui": ui, "work": work}, f, indent=1)
             os.replace(tmp, SETTINGS_FILE)
         except Exception as e:
             print("settings not saved:", e, flush=True)
@@ -2510,8 +2597,9 @@ class App:
         v.update(tune=u["tune"], bend=m.bend * u["bendrange"] if m else 0.0, volume=u["volume"] ** 2,
                  hold=self.hold, sustain=self.sustain, wheel=max(m.wheel, m.touch) if m else 0.0,
                  bpm=u["bpm"], clock=u["clock"], gmax=GMAX_OPTS[u["gmax"]],
-                 fxon=1 if (p["rev_type"] or p["gl_on"]) else 0,
-                 live=u["live"], freeze=u["freeze"], lfb=u["lfb"], lmix=u["lmix"], lback=u["lback"])
+                 fxon=1 if (p["rev_type"] or p["gl_on"] or p["eq_on"] or p["mod_type"] or p["dly_type"]) else 0,
+                 live=u["live"], freeze=u["freeze"], lfb=u["lfb"], lmix=u["lmix"], lback=u["lback"],
+                 mon=1 if self.monitor_on() else 0, vmute=1 if self.rec_mute() else 0)
         return v
 
     def push(self):
@@ -2604,6 +2692,12 @@ class App:
     def value_text(self, p):
         if p.key == "dens" and int(self.patch.get("dmode", 0)) and not self.patch.get("sync"):
             return f"x{24 ** self.patch['dens']:.1f}"
+        if p.key in ("dly_time", "mod_rate") and int(self.patch[p.key[:4] + "sync"]):
+            q = NOTE_SYNC[int(self.patch[p.key[:4] + "sync"])][1]          # synced: what the tempo gives now
+            bpm = self.engine.s.get("bpm") or self.ui["bpm"]
+            return f"{60000 / bpm * q:.0f} ms" if p.key == "dly_time" else f"{bpm / 60 / q:.2f} Hz"
+        if p.key == "monitor" and not (self.recorder.usb and self.recorder.source != "none"):
+            return "USB only"
         if p.kind == "preset":
             i = self.ui["preset"]
             return f"P{i:02d}{'*' if self.edited else ''} {self.preset_name(i)}"
@@ -2671,6 +2765,7 @@ class App:
             self.changed()
             return
         if p.kind == "source":
+            self.keep_source = None                                  # you chose: that is what is saved
             ids = (["internal"] if internal_mic_available() else []) + [c for c, _ in capture_cards()]
             if not ids or self.recorder.recording:
                 return
@@ -2728,6 +2823,7 @@ class App:
             self.changed()
             return
         if p.kind == "output":
+            self.keep_output = None
             names = [d for _, d in self.outputs]
             i = names.index(self.ui["output"]) if self.ui["output"] in names else 0
             i = clamp(i + direction, 0, len(names) - 1)
@@ -2877,6 +2973,57 @@ class App:
             elif not r.usb:
                 r.open()
 
+    def restore_usb(self):
+        """After the start: the USB output and input you used last time, if they are connected."""
+        names = []
+        try:
+            self.outputs = [("INTERNAL", BRICK_OUT)] + usb_outputs()
+            self.outputs_t = time.time()
+        except Exception as e:
+            print("usb check:", e, flush=True)
+        found = []
+        out = self.want_output
+        if out != BRICK_OUT and out in [d for _, d in self.outputs]:
+            self.engine.set_output(out)
+            self.ui["output"] = out
+            found.append(next(l for l, d in self.outputs if d == out))
+            print(f"output: back on {out}", flush=True)
+        else:
+            if out != BRICK_OUT:
+                print(f"output: saved {out} not found, staying on the internal output", flush=True)
+                self.keep_output = out
+            self.ui["output"] = BRICK_OUT
+        src = self.want_source
+        cards = capture_cards() if src not in ("internal", "none") or not internal_mic_available() else []
+        ids = [c for c, _ in cards]
+        if src not in ("internal", "none") and src in ids:
+            pass
+        elif src == "internal" and internal_mic_available():
+            pass
+        else:
+            if src not in ("internal", "none"):
+                print(f"rec: saved source {src} not found", flush=True)
+                self.keep_source = src
+            src = "internal" if internal_mic_available() else (ids[0] if ids else "none")
+        self.ui["rec_source"] = src
+        if src not in ("internal", "none"):
+            found.append("IN " + dict(cards).get(src, src).upper()[:12])
+        self.apply_rec_source()
+        if found:
+            self.show_toast("USB: " + ", ".join(found), 2.5)
+
+    def monitor_on(self):
+        """REC monitor: the USB input goes to the output while on REC or recording (not in LIVE, not the internal mic)."""
+        r = getattr(self, "recorder", None)
+        if r is None or not self.ui.get("monitor") or self.ui.get("live") or not r.usb or r.source == "none":
+            return False
+        return PAGES[getattr(self, "page", 0)] == "REC" or r.recording or r.starting
+
+    def rec_mute(self):
+        """While recording from USB, BrickDust's own notes are silent: you hear only what you record."""
+        r = getattr(self, "recorder", None)
+        return bool(r is not None and r.usb and (r.recording or r.starting))
+
     def shown_pages(self):
         """LAYER is hidden in LIVE (user, 2026-12-17)."""
         if self.ui.get("live"):
@@ -2885,7 +3032,7 @@ class App:
 
     def page_params(self, name):
         if name == "GRAIN":
-            return GRAIN_LIVE if self.ui.get("live") else GRAIN_SAMPLE
+            return _flat(GRAIN_COLS_LIVE if self.ui.get("live") else GRAIN_COLS_SAMPLE)
         return PAGE_PARAMS[name]
 
     def apply_live(self, defaults=True):
@@ -3842,11 +3989,12 @@ class App:
             L.hline(a, y + h - 3, b - a + 1)
             L.vline(a, y + h - 5, 3)
             L.vline(b, y + h - 5, 3)
-        # size (top): how long one grain is, drawn from the position
+        # size (top): how long one grain is, centred on the position (half before, half after, as it plays)
         sw = max(2, int(round(5 * 100 ** p["size"] / 1000 * SR * scale)))
-        a, b = px, min(x + w - 3, px + sw)
+        a, b = max(x + 2, px - sw // 2), min(x + w - 3, px + sw - sw // 2)
         L.hline(a, y + 2, b - a + 1)
         L.hline(a, y + 3, b - a + 1)
+        L.vline(a, y + 2, 4)
         L.vline(b, y + 2, 4)
         if grains:
             # each grain: a short line where it is reading now; taller = louder (it grows and fades with its window)
@@ -4047,6 +4195,55 @@ class App:
             if note >= 0 and fh > 0:
                 L.fill(bx + 1, y + 11 - fh, cw - 6, fh)
 
+    def draw_groups(self, cols, sel, y0):
+        """Rows in two columns, each column in groups with a one-word title (FX2)."""
+        L = self.lcd
+        i = 0
+        for ci, col in enumerate(cols):
+            x, y = 2 + ci * 130, y0
+            for title, params in col:
+                L.text(x, y, title)
+                tw = L.width(title)
+                L.hline(x + tw + 3, y + 5, COL_W - tw - 3, dotted=True)
+                y += 10
+                for p in params:
+                    is_sel = i == sel
+                    if is_sel:
+                        L.bar(x - 1, y - 2, COL_W + 2, 10)
+                    label = "LEARN: MOVE A KNOB" if self.learn == p.key else p.label.upper()
+                    lw = L.text(x + 1, y, label, inv=is_sel)
+                    L.rtext(x + COL_W - 2, y, L.fit(self.value_text(p), COL_W - lw - 8), inv=is_sel)
+                    y += 10
+                    i += 1
+        L.vline(128, y0, 176 - y0, dotted=True)
+
+    def draw_grain_page(self, sel):
+        """GRAIN: the sample (or the LIVE buffer) across the whole screen, the rows in two columns by group."""
+        L = self.lcd
+        self.draw_sample_box(1, 16, 254, 38)
+        cols = GRAIN_COLS_LIVE if self.ui.get("live") else GRAIN_COLS_SAMPLE
+        i = 0
+        for ci, col in enumerate(cols):
+            x, y = 2 + ci * 130, 58
+            for title, keys in col:
+                L.text(x, y, title)
+                tw = L.width(title)
+                L.hline(x + tw + 3, y + 5, COL_W - tw - 3, dotted=True)
+                y += 10
+                for k in keys:
+                    p = _GP[k]
+                    is_sel = i == sel
+                    if is_sel:
+                        L.bar(x - 1, y - 2, COL_W + 2, 10)
+                    label = p.label.upper()
+                    if self.learn == p.key:
+                        label = "LEARN: MOVE A KNOB"
+                    lw = L.text(x + 1, y, label, inv=is_sel)
+                    L.rtext(x + COL_W - 2, y, L.fit(self.value_text(p), COL_W - lw - 8), inv=is_sel)
+                    y += 10
+                    i += 1
+        L.vline(128, 58, 118, dotted=True)
+
     def draw_right_panel(self):
         L = self.lcd
         x, w = 131, COL_W
@@ -4079,7 +4276,7 @@ class App:
         name = PAGES[self.page]
         params = self.page_params(name)
         self.sel[self.page] = clamp(self.sel[self.page], 0, len(params) - 1)
-        if name == "FX":                                     # two columns: REVERB and GLITCH
+        if name == "FX2":                                    # two columns: REVERB and GLITCH (end of the chain)
             sel = self.sel[self.page]
             nr = len(REV_PARAMS)
             self.draw_column(2, 18, "REVERB", REV_PARAMS, sel if sel < nr else -1)
@@ -4099,8 +4296,15 @@ class App:
             self.footer(self.lcd.fit(f"{p.label.upper()}: {self.value_text(p).upper()}"
                                               + ("   B LEARN" if self.last_input == "pad" else ""), 250))
             return
-        self.draw_column(2, 18, PAGE_TITLES[name], params, self.sel[self.page])
-        if name == "SET":
+        if name == "GRAIN":
+            self.draw_grain_page(self.sel[self.page])
+        elif name == "FX1":
+            self.draw_groups(FX2_COLS, self.sel[self.page], 18)
+        else:
+            self.draw_column(2, 18, PAGE_TITLES[name], params, self.sel[self.page])
+        if name in ("GRAIN", "FX1"):
+            pass
+        elif name == "SET":
             self.draw_engine_info()
         elif name == "REC":
             self.draw_rec_panel()
@@ -4539,7 +4743,14 @@ class App:
                 items, self.cc_in = self.cc_in, {}
                 for k, v in items.items():
                     self.cc_set(k, v / 127.0)
+            if self.usb_restore_t and time.time() > self.usb_restore_t:
+                self.usb_restore_t = 0
+                self.restore_usb()
             self.live_watch()
+            mv = (self.monitor_on(), self.rec_mute())               # monitor / mute follow the page and the recording
+            if mv != getattr(self, "_mv", None):
+                self._mv = mv
+                self.push()
             if self.pending_pc is not None:                    # MIDI program change: at once, no question
                 pc, self.pending_pc = self.pending_pc, None
                 if self.preset_params(pc) is not None or pc >= FIRST_USER:

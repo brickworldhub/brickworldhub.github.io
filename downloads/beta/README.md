@@ -11,5 +11,6 @@ Feedback is very welcome: info@brickworldhub.com
 | BrickTape – 4-track tape recorder | 1.2.0 beta 1 | TrimUI Brick, Anbernic RG40XXV | [zip](bricktape/BrickTape_v1.2.0_beta1.zip) · [manual (PDF)](bricktape/BrickTape_Manual_v1.2.0_beta1.pdf) |
 | BrickCompanion – sound source for analog synths (oscillators, arpeggiator, mod) | 0.5.0 beta 1 | TrimUI Brick, Anbernic RG40XXV | [zip](brickcompanion/BrickCompanion_v0.5.0_beta1.zip) · [readme](brickcompanion/README.md) |
 | BrickDust – granular synth you can play (MIDI notes and chords, MIDI clock, LIVE grains on the USB input) | 0.4.0 Xmas beta (out 25 December 2026) | TrimUI Brick, Anbernic RG40XXV | [zip](brickdust/BrickDust_v0.4.0_xmas_beta.zip) · [read me](brickdust/BrickDust_README_v0.4.0_xmas_beta.md) |
+| BrickDust – granular synth you can play (MIDI notes and chords, MIDI clock, LIVE grains on the USB input) | 0.4.1 beta 3 | TrimUI Brick, Anbernic RG40XXV | [zip](brickdust/BrickDust_v0.4.1_beta3.zip) · [manual (PDF)](brickdust/BrickDust_Manual_v0.4.1_beta3.pdf) |
 
 TrimUI, Brick, Anbernic and RG40XXV are trademarks of their owners. BrickWorld is not affiliated with TrimUI or Anbernic.

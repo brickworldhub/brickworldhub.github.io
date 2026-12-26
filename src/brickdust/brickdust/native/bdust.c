@@ -49,7 +49,7 @@ enum { P_POS, P_SPRAY, P_SIZE, P_DENS, P_SYNC, P_PRAND, P_REV, P_GATT, P_SPREAD,
        P_ROOTB, P_ROOTC, P_ROOTD, P_VX, P_VY, P_SCAN, P_STIME,
        P_L1SHAPE, P_L1RATE, P_L1SYNC, P_L1DEPTH, P_L1TGT, P_L2SHAPE, P_L2RATE, P_L2SYNC, P_L2DEPTH, P_L2TGT,
        P_FTYPE, P_CUT, P_RES, P_FXON, P_GMAX,
-       P_LIVE, P_FREEZE, P_LFB, P_LMIX, P_LBACK, P_DMODE, P_SMOOTH, P_COUNT };   /* DMODE: density per second / overlap; SMOOTH: phase-aligned grains */   /* P_LBACK: how far back the live grains read (0 = now) */       /* 0.4 LIVE: on, freeze, feedback, dry / wet */
+       P_LIVE, P_FREEZE, P_LFB, P_LMIX, P_LBACK, P_DMODE, P_SMOOTH, P_GPITCH, P_MON, P_VMUTE, P_LGB, P_LGC, P_LGD, P_COUNT };   /* LG*: level of layers B, C, D */   /* GPITCH: grain pitch (semitones); MON: input to the output; VMUTE: voices silent (recording) */   /* DMODE: density per second / overlap; SMOOTH: phase-aligned grains */   /* P_LBACK: how far back the live grains read (0 = now) */       /* 0.4 LIVE: on, freeze, feedback, dry / wet */
 
 /* Jump rate: 0-6 in beats (1/16 .. 4 bars), 7-12 in seconds */
 static const float JUMP_RATE[13] = {0.25f, 0.5f, 1.0f, 2.0f, 4.0f, 8.0f, 16.0f, 0.1f, 0.25f, 0.5f, 1.0f, 2.0f, 4.0f};
@@ -121,7 +121,7 @@ typedef struct {
     /* filter */
     float ic1[2], ic2[2], fg_s, wl, wb, wh, wd, cut_log_s;
     /* effects (BrickAmbientFX engine) */
-    FxFn fxfn; void *fxh;
+    FxFn fxfn; void *fxh; void *fxh2;             /* fxh2: a second BrickAmbientFX for EQ, MOD, DELAY (runs first) */
     long fx_hold;
     float fxbuf[MAXBLOCK * 2];
     /* LIVE: input FIFO (written by the capture thread), the rolling buffer the grains read, dry path */
@@ -132,6 +132,7 @@ typedef struct {
     long lw;                                       /* next write index in the live buffer */
     long lfill;                                    /* frames written so far (until the buffer is full once) */
     float live_in_pk, live_g, live_on_s, prevL[MAXBLOCK], prevR[MAXBLOCK], inL[MAXBLOCK], inR[MAXBLOCK];
+    float mon_s, vmute_s;                         /* monitor / voice-mute gains, gliding */
     int live_primed;
     float fill_avg;
     /* preview (REC editor) */
@@ -311,6 +312,12 @@ API void eng_set_sample(Eng *g, const float *L, const float *R, int n) { eng_set
 
 /* ---------------------------------------------------------------- effects and preview */
 /* fn: BrickAmbientFX's eng_process (interleaved stereo in / out), h: its engine. NULL = none */
+API void eng_set_fx2(Eng *g, void *h) {
+    pthread_mutex_lock(&g->lock);
+    g->fxh2 = h;
+    pthread_mutex_unlock(&g->lock);
+}
+
 API void eng_set_fx(Eng *g, void *fn, void *h) {
     pthread_mutex_lock(&g->lock);
     g->fxfn = (FxFn)fn; g->fxh = h;
@@ -396,7 +403,7 @@ static void spawn(Eng *g, int vi, float dens_eff, int at) {
         if (back > maxback + 0.005 * g->sr) back = maxback + 0.005 * g->sr;
         c = (double)g->lw - back + (frand(g) * 2 - 1) * powf(spray, 1.5f) * 2.0f * g->sr;
     } else c = (double)pos * n + (frand(g) * 2 - 1) * powf(spray, 1.5f) * 2.0f * g->sr;
-    float semi0 = (float)(v->note - layer_root(g, lay)) + p[P_OCT] + (p[P_FINE] + p[P_TUNE]) / 100.0f + p[P_BEND]
+    float semi0 = (float)(v->note - layer_root(g, lay)) + p[P_OCT] + p[P_GPITCH] + (p[P_FINE] + p[P_TUNE]) / 100.0f + p[P_BEND]
                + m[T_PITCH] * 12.0f;
     float semi = semi0 + (frand(g) * 2 - 1) * p[P_PRAND];
     double inc = pow(2.0, semi / 12.0);
@@ -405,7 +412,7 @@ static void spawn(Eng *g, int vi, float dens_eff, int at) {
     gr->len = (int)(size_s * g->sr);
     if (gr->len < 16) gr->len = 16;
     c -= inc * gr->len * 0.5;                     /* start so the grain's middle sits on the chosen position */
-    if (p[P_SMOOTH] > 0.5f && inc > 0) {
+    if (p[P_SMOOTH] > 0.001f && inc > 0) {       /* SMOOTH 0..100%: how close to the common phase each grain starts */
         /* SMOOTH: every grain of this voice starts on the same point of the waveform, as if one long tone
            went on under all of them. So overlapping grains add up instead of cancelling (no "frying"):
            the source position is put on a whole period of the sample's root, plus the voice's phase. */
@@ -416,7 +423,11 @@ static void spawn(Eng *g, int vi, float dens_eff, int at) {
         if (T > v->tl) v->cyc += (double)(T - v->tl) * fout / g->sr;
         v->tl = T;
         v->cyc -= floor(v->cyc);
-        if (P > 2.0 && P < n / 4) c = floor(c / P) * P + v->cyc * P;
+        if (P > 2.0 && P < n / 4) {
+            double d = floor(c / P) * P + v->cyc * P - c;     /* to the nearest start in phase */
+            d -= floor(d / P + 0.5) * P;
+            c += d * clampf(p[P_SMOOTH], 0, 1);
+        }
     }
     if (lay == LIVE_L) {                          /* never read where the input hasn't been written yet */
         double head = (double)g->lw - 64;
@@ -449,6 +460,7 @@ static void spawn(Eng *g, int vi, float dens_eff, int at) {
     float vamp = 1.0f - p[P_VLEVEL] + p[P_VLEVEL] * v->vel;
     float avgw = 1.0f - 0.5f * (float)(gr->na + gr->nr) / gr->len;   /* 0.5 for a soft grain, ~1 for a hard one */
     gr->amp = 0.6f * vamp / sqrtf(overlap > 1.0f ? overlap : 1.0f) * sqrtf(0.5f / fmaxf(avgw, 0.5f));
+    if (lay >= 1 && lay <= 3) gr->amp *= clampf(p[P_LGB + lay - 1], 0, 2);   /* LAYER page: level of B, C, D */
     gr->on = 1;
 }
 
@@ -743,7 +755,7 @@ static void live_alloc(Eng *g) {
    (the USB input and the console output run on different clocks). Then into the live buffer (+ feedback),
    unless FREEZE holds it. */
 static void live_in(Eng *g, int n) {
-    int on = g->p[P_LIVE] > 0.5f && g->fifo;
+    int on = (g->p[P_LIVE] > 0.5f || g->p[P_MON] > 0.5f) && g->fifo;   /* LIVE, or the REC monitor */
     if (!on) {
         g->live_primed = 0;
         for (int i = 0; i < n; i++) g->inL[i] = g->inR[i] = 0;
@@ -778,6 +790,7 @@ static void live_in(Eng *g, int n) {
         pk = fmaxf(pk, fmaxf(fabsf(g->inL[i]), fabsf(g->inR[i])));
     }
     g->live_in_pk = fmaxf(g->live_in_pk * 0.9f, pk);
+    if (g->p[P_LIVE] <= 0.5f) return;            /* monitor only: nothing goes into the grain buffer */
     if (g->p[P_FREEZE] > 0.5f) return;            /* FREEZE: the buffer stays as it is */
     float fb = clampf(g->p[P_LFB], 0, 0.95f);
     float *L = g->lbuf_l + PAD, *R = g->lbuf_r + PAD;
@@ -851,6 +864,13 @@ static void render(Eng *g, float *outL, float *outR, int n) {
     memset(outR, 0, n * sizeof(float));
     grains_block(g, outL, outR, n);
     filter_block(g, outL, outR, n);
+    {   /* while recording the notes are silent (you hear only what you record); gliding, no clicks */
+        float k = 1.0f - expf(-1.0f / (0.01f * g->sr)), t = g->p[P_VMUTE] > 0.5f ? 1.0f : 0.0f;
+        for (int i = 0; i < n; i++) {
+            g->vmute_s += (t - g->vmute_s) * k;
+            outL[i] *= 1.0f - g->vmute_s; outR[i] *= 1.0f - g->vmute_s;
+        }
+    }
     live_mix(g, outL, outR, n);
     g->beat += (double)g->bpm_now / 60.0 / g->sr * n;
     g->t += (unsigned long long)n;
@@ -867,9 +887,18 @@ static void render(Eng *g, float *outL, float *outR, int n) {
     if (g->p[P_FXON] > 0.5f) g->fx_hold = 15L * g->sr;
     if (g->fxfn && g->fx_hold > 0) {
         for (int i = 0; i < n; i++) { g->fxbuf[2 * i] = outL[i]; g->fxbuf[2 * i + 1] = outR[i]; }
-        g->fxfn(g->fxh, g->fxbuf, g->fxbuf, n);
+        if (g->fxh2) g->fxfn(g->fxh2, g->fxbuf, g->fxbuf, n);   /* EQ, MOD, DELAY */
+        g->fxfn(g->fxh, g->fxbuf, g->fxbuf, n);                   /* glitch, reverb */
         for (int i = 0; i < n; i++) { outL[i] = g->fxbuf[2 * i]; outR[i] = g->fxbuf[2 * i + 1]; }
         if (g->p[P_FXON] <= 0.5f) g->fx_hold -= n;
+    }
+    {   /* REC monitor: the USB input to the output, dry (after the effects), not in LIVE */
+        float k = 1.0f - expf(-1.0f / (0.01f * g->sr));
+        float t = (g->p[P_MON] > 0.5f && g->p[P_LIVE] <= 0.5f) ? 1.0f : 0.0f;
+        for (int i = 0; i < n; i++) {
+            g->mon_s += (t - g->mon_s) * k;
+            if (g->mon_s > 1e-4f) { outL[i] += g->inL[i] * g->mon_s; outR[i] += g->inR[i] * g->mon_s; }
+        }
     }
     /* REC editor preview: the take, dry, with 5 ms fades */
     if (g->pv) {
