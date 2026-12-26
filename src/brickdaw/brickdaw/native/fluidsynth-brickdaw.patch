@@ -1,0 +1,86 @@
+diff --git a/src/sfloader/fluid_defsfont.c b/src/sfloader/fluid_defsfont.c
+index 8ea9343..37116c7 100644
+--- a/src/sfloader/fluid_defsfont.c
++++ b/src/sfloader/fluid_defsfont.c
+@@ -427,7 +427,7 @@ int fluid_defsfont_load_all_sampledata(fluid_defsfont_t *defsfont, SFData *sfdat
+                         invalid_loops_were_sanitized = TRUE;
+                     }
+                 }
+-                fluid_voice_optimize_sample(sample);
++                /* BrickDAW: done when the sound is chosen (it reads the whole loop, and the block is mmapped) */
+             }
+         }
+     }
+diff --git a/src/sfloader/fluid_samplecache.c b/src/sfloader/fluid_samplecache.c
+index 2f0d6f9..f8e6806 100644
+--- a/src/sfloader/fluid_samplecache.c
++++ b/src/sfloader/fluid_samplecache.c
+@@ -30,6 +30,12 @@
+ #include "fluid_sys.h"
+ #include "fluid_list.h"
+ 
++/* BrickDAW: the sample block of a plain SF2 is mapped from the file instead of being read into RAM.
++ * Starting takes no time, and only the sounds in use take memory (bdaw.c reads them ahead). */
++#include <sys/mman.h>
++#include <fcntl.h>
++#include <unistd.h>
++
+ 
+ typedef struct _fluid_samplecache_entry_t fluid_samplecache_entry_t;
+ 
+@@ -53,6 +59,8 @@ struct _fluid_samplecache_entry_t
+ 
+     int num_references;
+     int mlocked;
++    void *map_base;                 /* BrickDAW: mmap of the sample block */
++    size_t map_len;
+ };
+ 
+ static fluid_list_t *samplecache_list = NULL;
+@@ -220,6 +228,29 @@ static fluid_samplecache_entry_t *new_samplecache_entry(SFData *sf,
+     entry->sample_type = sample_type;
+     entry->modification_time = mtime;
+ 
++    if(!(sample_type & FLUID_SAMPLETYPE_OGG_VORBIS) && sample_start == 0 && sf->sample24size == 0)
++    {
++        int fd = open(sf->fname, O_RDONLY | O_CLOEXEC);
++
++        if(fd >= 0)
++        {
++            size_t page = (size_t)sysconf(_SC_PAGESIZE);
++            size_t base = (size_t)sf->samplepos / page * page;
++            size_t len = (size_t)sf->samplepos - base + ((size_t)sample_end + 1) * sizeof(short);
++            void *m = mmap(NULL, len, PROT_READ, MAP_SHARED, fd, (off_t)base);
++            close(fd);
++
++            if(m != MAP_FAILED)
++            {
++                entry->map_base = m;
++                entry->map_len = len;
++                entry->sample_data = (short *)((char *)m + ((size_t)sf->samplepos - base));
++                entry->sample_count = (int)(sample_end + 1);
++                return entry;
++            }
++        }
++    }
++
+     entry->sample_count = fluid_sffile_read_sample_data(sf, sample_start, sample_end, sample_type,
+                           &entry->sample_data, &entry->sample_data24);
+ 
+@@ -240,7 +271,15 @@ static void delete_samplecache_entry(fluid_samplecache_entry_t *entry)
+     fluid_return_if_fail(entry != NULL);
+ 
+     FLUID_FREE(entry->filename);
+-    FLUID_FREE(entry->sample_data);
++    if(entry->map_base != NULL)
++    {
++        munmap(entry->map_base, entry->map_len);
++    }
++    else
++    {
++        FLUID_FREE(entry->sample_data);
++    }
++
+     FLUID_FREE(entry->sample_data24);
+     FLUID_FREE(entry);
+ }
