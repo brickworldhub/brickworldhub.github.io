@@ -1,5 +1,38 @@
 # BrickDust changelog
 
+## 0.4.1 beta 3 (2026-12-26)
+- New page FX1: EQ, MOD and DELAY from BrickAmbientFX, in their own chain before the glitch and the reverb
+  (so they work together with the glitch). The old FX page (reverb, glitch) is now FX2: the tabs FX1 FX2
+  follow the order of the sound.
+  - EQ: on / off, low cut, low, mid (and its frequency), high, high cut.
+  - MOD: Chorus, Ensemble, Flanger, Phaser, Tremolo, Auto-pan, Vibrato; rate or sync to the tempo,
+    depth, color, mix.
+  - DELAY: Digital, Tape, Analog, Dual, Reverse, Shimmer; time or sync to the tempo (1/1 ... 1/32,
+    dotted, triplets), feedback, mix, mode (stereo, ping-pong, mono).
+- LAYER: a level for layers B, C and D (0-200%).
+
+## 0.4.1 beta 2 (2026-12-26)
+- GRAIN page redrawn: the sample (or the LIVE buffer) across the whole screen on top, the rows in two
+  columns by group: SOUND and WHERE on the left, GRAIN and AMOUNT on the right (in LIVE: SOUND, LIVE,
+  WHERE / GRAIN, AMOUNT). Everything on one screen. UP / DOWN go down the left column, then the right.
+  The small lens under the waveform is gone.
+- The SIZE bar on the waveform is centred on the position (half before, half after), as the grains play.
+- SMOOTH is now 0-100%: how close to the common point of the wave each grain starts. 0% = free grains,
+  100% = all in phase (the old On). Sounds that had On are at 100%.
+
+## 0.4.1 beta 1 (2026-12-26)
+- PITCH on GRAIN (under Spray): the grains play from -24 to +12 semitones, and the keys stay in tune
+  with it. -12 or -24 = slow, dark grains for pads. OCTAVE on VOICE stays as it is (they add up).
+- SCAN and SCAN TIME moved from MOVE to GRAIN, under Position: how the position travels through the
+  sample (forward, backward, there and back) and in how long. MOVE now has only the two LFOs.
+- REC: MONITOR (On by default, USB only). What comes in from the USB card goes to the output while you
+  are on REC or recording, so you hear your synth. While recording from USB, BrickDust's own notes are
+  silent: you hear only what you record. (Not with the internal mic: it can't play and record at once.)
+- REC page title is just RECORD.
+- Safe start: audio always starts on the console's own output and mic; right after, BrickDust looks for
+  the USB card you used last time (output and input) and switches to it if it is connected ("USB: ...").
+  If it isn't, it stays on internal and remembers the card for the next start.
+
 ## 0.4.0 Xmas beta (25 December 2026)
 The first public BrickDust: a granular synth you can play, with MIDI notes, chords and MIDI clock,
 your own recordings, four sample layers, Scan and LFOs, filter, BrickAmbientFX reverb and glitch,

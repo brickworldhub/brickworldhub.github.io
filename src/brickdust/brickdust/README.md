@@ -1,4 +1,4 @@
-# BrickDust 0.4.0 Xmas beta
+# BrickDust 0.4.1 beta 3
 
 A granular synth you can play, for the TrimUI Brick (KNULLI). Out on 25 December 2026.
 This is a beta: it works well, but keep a copy of your sounds and tell us what you find.
@@ -14,38 +14,45 @@ With LIVE, the grains play on the sound coming in from a USB audio card, in real
 - A USB audio card (optional: the console's jack works too as output; LIVE needs a USB input).
 
 ## The pages
-- **GRAIN**: the sample and the grains. The first row is LIVE (see below).
+- **GRAIN**: the sample and the grains, in two columns: SOUND and WHERE on the left, GRAIN and AMOUNT on
+  the right. The first row is LIVE (see below).
   - Sample: A opens the browser, LEFT / RIGHT steps to the next file.
   - Root note: the note of the sample. When you play this key you hear the sample at its own pitch.
     BrickDust reads it from the file name (e.g. `pad_C3.wav`) or finds it by itself. A = detect again.
   - Position: where in the sample the grains come from.
+  - Scan / Scan time: the position travels through the sample by itself (forward, backward, there and
+    back), in bars on the tempo or in seconds.
   - Spray: how far around that point they can jump (in ms, + or -).
+  - Pitch: the grains from -24 to +12 semitones (adds to Octave on VOICE).
   - Size: how long each grain is (5 ms - 2 s).
   - Density: how many grains. Density by = Per second (1-100 a second) or Overlap (x1-x24 grains at
     the same time: with a longer Size the sound stays full by itself).
-  - Smooth: On = every grain starts on the same point of the wave, so the grains add up instead of
-    cancelling. Smoother pads on pitched sounds.
+  - Smooth (0-100%): how close each grain starts to the same point of the wave. More = the grains add up
+    instead of cancelling: smoother pads on pitched sounds (it needs the right root note).
   - Sync: Free, or one grain on every 1/4, 1/8, 1/8T, 1/16, 1/16T or 1/32 of the tempo.
   - Jump: the position jumps to a random place (0 = off, 100% = anywhere). Jump rate: 1/16 to 4 bars
     on the tempo, or 0.1 to 4 seconds.
   - Pitch rnd, Reverse (the chance that a grain plays backwards), Drift (the position wanders slowly).
   - Grain attack / Grain release: how each grain comes in and goes out (0 = sharp, 100% = slow fade).
   - The waveform: solid line = where the grains come from, top bar = size, bottom bracket = spray,
-    short lines = the grains playing now. The box under it is a lens on 4 seconds around the position.
+    short lines = the grains playing now.
 - **VOICE**: the envelope of each note, drawn on the right, the output filter, (Attack, Decay, Sustain, Release), Octave, Fine, Stereo, how velocity
   changes level and density, how much the mod wheel (or aftertouch) adds to Spray, Level.
 - **LAYER**: up to four samples. Layer A is the sample on GRAIN; B, C and D are optional, each with its root
-  note. Vector X / Y mixes them grain by grain (A top-left, B top-right, C bottom-left, D bottom-right).
+  note and level. Vector X / Y mixes them grain by grain (A top-left, B top-right, C bottom-left, D bottom-right).
   PLAY XY = Vector: the D-pad / stick in PLAY moves the vector point.
-- **MOVE**: Scan (the position travels through the sample by itself: forward, backward, there and back;
-  time in bars or seconds) and two LFOs (shape, rate or sync, depth, target).
-- **FX**: the reverb and the glitch of BrickAmbientFX (left column REVERB, right column GLITCH; A on
+- **MOVE**: two LFOs (shape, rate or sync, depth, target).
+- **FX2**: the reverb and the glitch of BrickAmbientFX (left column REVERB, right column GLITCH; A on
   Events opens the grid of the 16 glitch events).
+- **FX1**: EQ (low cut, low, mid, high, high cut), MOD (chorus, ensemble, flanger, phaser, tremolo,
+  auto-pan, vibrato) and DELAY (digital, tape, analog, dual, reverse, shimmer; free or in time with
+  the tempo). They come before FX2 (glitch, then reverb): the sound goes grains -> filter -> FX1 -> FX2.
 - **REC**: record your own sample. Source: the internal mic (Brick) or a USB card; USB input,
   Channel (1, 2, 1+2 or Stereo), Input gain, Normalize. A on Record starts, A again stops; then give the take
   a name (first the TRIM editor: move S and E to cut the silence, Y = auto, X = listen). It is saved to `samples/recordings`, loads into this sound and its root note is found by ear.
   With the internal mic the sound stops while recording (the console can't do both); on a USB card it keeps going.
-  Source and Input here are also the input for LIVE.
+  Monitor (USB only): you hear the input while on REC or recording; while recording, BrickDust's
+  own notes are silent. Source and Input here are also the input for LIVE.
 - **LIVE** (first row of GRAIN, needs a USB source chosen on REC): the grains play on what comes in, in
   real time, from the last 16 seconds of it. GRAIN then shows Root note, Back in time (Now = right away),
   Dry / wet and Freeze (also Y) in place of Sample and Position; Reverse and the LAYER page are hidden.
