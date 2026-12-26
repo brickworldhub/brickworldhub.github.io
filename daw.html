@@ -1,0 +1,196 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BrickDAW – a notepad for musical ideas on the TrimUI Brick: 8 tracks, 217 sounds, MIDI (free beta) | BrickWorld</title>
+<meta name="description" content="BrickDAW is a free notepad for song ideas on the TrimUI Brick: 8 tracks, 217 General MIDI sounds and drum kits, play from a USB MIDI keyboard or the buttons, record with loop and quantize, effects, and export WAV, MP3 or MIDI. Open source beta.">
+<meta property="og:title" content="BrickDAW – a notepad for musical ideas (free beta)">
+<meta property="og:description" content="8 tracks and 217 sounds on the TrimUI Brick. Play, record, export WAV, MP3 or MIDI.">
+<meta property="og:type" content="website">
+<link rel="canonical" href="https://brickworldhub.com/daw.html">
+<meta property="og:url" content="https://brickworldhub.com/daw.html">
+<meta property="og:image" content="https://brickworldhub.com/brickdaw.jpg">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="theme-color" content="#120800">
+<link rel="icon" href="favicon.ico" sizes="48x48">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Doto:wght@800;900&family=IBM+Plex+Mono:wght@400;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+<script type="application/ld+json">
+{
+ "@context": "https://schema.org",
+ "@type": "SoftwareApplication",
+ "name": "BrickDAW",
+ "description": "A simple notepad for musical ideas on the TrimUI Brick handheld: 8 tracks on one timeline, 217 General MIDI sounds and drum kits, play from a USB MIDI keyboard or the console buttons, record with count-in, loop overdub and quantize, piano roll, mixer, modulation, delay and reverb, export to WAV, MP3 and MIDI. Free and open source beta.",
+ "keywords": "TrimUI Brick DAW, handheld DAW, music sketchpad, General MIDI, MIDI sequencer, KNULLI",
+ "applicationCategory": "MultimediaApplication",
+ "applicationSubCategory": "Music sequencer",
+ "softwareVersion": "0.1.0 beta 2",
+ "datePublished": "2026-12-26",
+ "downloadUrl": "https://brickworldhub.com/downloads/beta/brickdaw/BrickDAW_v0.1.0_beta2.zip",
+ "operatingSystem": "KNULLI (TrimUI Brick, Anbernic RG40XXV)",
+ "url": "https://brickworldhub.com/daw.html",
+ "image": "https://brickworldhub.com/brickdaw.jpg",
+ "license": "https://www.gnu.org/licenses/gpl-3.0.html",
+ "isAccessibleForFree": true,
+ "author": {"@type": "Person", "name": "Alessandro Pietrosanti"},
+ "isPartOf": {"@type": "WebSite", "name": "BrickWorld", "url": "https://brickworldhub.com/"}
+}
+</script>
+</head>
+<body>
+
+<header class="site-header">
+  <div class="wrap">
+    <a class="logo" href="index.html">BRICKWORLD</a>
+    <nav aria-label="Main">
+      <a href="sampler.html">BrickSampler</a>
+      <a href="looper.html">BrickLooper</a>
+      <a href="tape.html">BrickTape</a>
+      <a href="fx.html">BrickFX</a>
+      <a href="ambientfx.html">BrickAmbientFX</a>
+      <a href="companion.html">BrickCompanion</a>
+      <a href="phy.html">BrickPHY</a>
+      <a href="dust.html">BrickDust</a>
+      <a href="daw.html" aria-current="page">BrickDAW</a>
+      <a href="https://shop.brickworldhub.com" rel="noopener" target="_blank">Shop</a>
+      <a href="index.html#about">About</a>
+    </nav>
+  </div>
+</header>
+<div class="subnav">
+  <div class="wrap">
+    <span class="name">BRICKDAW</span>
+    <nav aria-label="On this page">
+      <a href="#what">What it does</a>
+      <a href="#screens">Screens</a>
+      <a href="#install">Download</a>
+    </nav>
+  </div>
+</div>
+
+<main>
+  <section id="top" class="wrap hero">
+    <div class="hero-copy">
+      <p class="kicker">Notepad for musical ideas · TrimUI Brick · KNULLI · v0.1.0 beta 2</p>
+      <h1>Your ideas,<br>before they<br>go away.</h1>
+      <p style="max-width:34em">You have a riff in your head. You open BrickDAW, you play it, and it stays there. Drums, bass, chords and a melody in a few minutes, then you take it to your computer as audio or MIDI.</p>
+      <p style="max-width:34em">It's not a full DAW, and it doesn't want to be. It's a notepad for people who play.</p>
+      <div class="ctas">
+        <a class="btn primary" href="/downloads/beta/brickdaw/BrickDAW_v0.1.0_beta2.zip" download>Download beta 0.1.0</a>
+        <a class="btn" href="/downloads/beta/brickdaw/BrickDAW_Manual_v0.1.0_beta2.pdf" target="_blank" rel="noopener">User manual (PDF)</a>
+      </div>
+      <p class="small">Free and open source (GPL-3.0). <a href="https://github.com/brickworldhub/brickworldhub.github.io/tree/main/src/brickdaw" rel="noopener" target="_blank">Source code on GitHub</a></p>
+    </div>
+    <div>
+      <img class="hero-img" src="brickdaw.jpg" width="1000" height="1250" alt="BrickDAW on the TrimUI Brick: the SONG page with 8 tracks of a demo song">
+    </div>
+  </section>
+
+  <section id="what" class="band alt">
+    <div class="wrap section">
+      <h2>WHAT IT DOES</h2>
+      <div class="features">
+        <div class="feature"><h3>8 TRACKS</h3><p>One timeline, like a small studio. Each track is an instrument or a drum kit, up to 200 bars.</p></div>
+        <div class="feature"><h3>217 SOUNDS</h3><p>The full General MIDI set, with variations and drum kits. Nothing to load, all ready when you start.</p></div>
+        <div class="feature"><h3>PLAY IT YOUR WAY</h3><p>A USB MIDI keyboard, or the buttons of the console: notes, chords in the key of the song, and drum pads.</p></div>
+        <div class="feature"><h3>RECORD</h3><p>Count-in, loop and overdub, with or without quantize. Didn't like it? One button to undo.</p></div>
+        <div class="feature"><h3>FIX AND MIX</h3><p>Move and fix notes in the piano roll, then set volume, pan and sends on the mixer.</p></div>
+        <div class="feature"><h3>EFFECTS</h3><p>Modulation, delay and reverb from BrickAmbientFX. The delay always follows the tempo.</p></div>
+        <div class="feature"><h3>EXPORT</h3><p>WAV, MP3 or MIDI. The whole song or the loop, one stereo mix or one file per track.</p></div>
+        <div class="feature"><h3>100 SONGS</h3><p>Save in 100 slots with a name. The song you have open is kept, even if you switch off.</p></div>
+      </div>
+    </div>
+  </section>
+
+  <section id="screens" class="band">
+    <div class="wrap section">
+      <h2>SCREENS</h2>
+      <div class="features">
+        <figure class="feature" style="margin:0"><img src="brickdaw-song.png" width="1024" height="768" style="width:100%;height:auto;display:block" loading="lazy" alt="BrickDAW SONG page: 8 tracks and 16 bars, with the loop on the ruler"><figcaption class="small" style="margin-top:10px">SONG: 8 tracks on one timeline.</figcaption></figure>
+        <figure class="feature" style="margin:0"><img src="brickdaw-play.png" width="1024" height="768" style="width:100%;height:auto;display:block" loading="lazy" alt="BrickDAW PLAY page: notes on the D-pad and A B X Y buttons, with a piano keyboard"><figcaption class="small" style="margin-top:10px">PLAY: play with the buttons, in the key of the song.</figcaption></figure>
+        <figure class="feature" style="margin:0"><img src="brickdaw-edit.png" width="1024" height="768" style="width:100%;height:auto;display:block" loading="lazy" alt="BrickDAW EDIT page: piano roll with notes and velocity"><figcaption class="small" style="margin-top:10px">EDIT: the piano roll.</figcaption></figure>
+        <figure class="feature" style="margin:0"><img src="brickdaw-fx.png" width="1024" height="768" style="width:100%;height:auto;display:block" loading="lazy" alt="BrickDAW FX page: modulation, delay and reverb settings with track sends"><figcaption class="small" style="margin-top:10px">FX: modulation, delay, reverb.</figcaption></figure>
+      </div>
+    </div>
+  </section>
+
+  <section id="install" class="band alt">
+    <div class="wrap section">
+      <h2>DOWNLOAD AND INSTALL</h2>
+      <div class="compat">
+        <h3>COMPATIBILITY</h3>
+        <dl>
+          <dt>Made for</dt><dd>TrimUI Brick</dd>
+          <dt>Also runs on</dt><dd>Anbernic RG40XXV (same zip)</dd>
+          <dt>System</dt><dd><a href="https://knulli.org/" rel="noopener" target="_blank">KNULLI</a> (tested on KNULLI Scarab)</dd>
+        </dl>
+        <p class="small">The app finds the console by itself and uses its screen and buttons. It needs about 300 MB free on the SD card.</p>
+      </div>
+      <div class="ctas">
+        <a class="btn primary" href="/downloads/beta/brickdaw/BrickDAW_v0.1.0_beta2.zip" download>Download BrickDAW 0.1.0 beta 2</a>
+        <a class="btn" href="/downloads/beta/brickdaw/BrickDAW_Manual_v0.1.0_beta2.pdf" target="_blank" rel="noopener">User manual (PDF)</a>
+      </div>
+      <p class="small">BrickDAW_v0.1.0_beta2.zip · about 50 MB · Free, GPL-3.0. Manual: 16 pages. This is a beta: keep a copy of your songs (the brickdaw/projects folder). Tell me how it goes at <a href="mailto:info@brickworldhub.com?subject=BrickDAW%20beta">info@brickworldhub.com</a>.</p>
+      <p>First, your console needs <a href="https://knulli.org/" rel="noopener" target="_blank">KNULLI</a>, a free system you put on the SD card. Get it and its install guide at <a href="https://knulli.org/" rel="noopener" target="_blank">knulli.org</a>.</p>
+      <ol class="steps">
+        <li><span class="dot">01</span><span>Download the zip and unzip it on your computer.</span></li>
+        <li><span class="dot">02</span><span>Copy <b>BrickDAW.sh</b>, the <b>.keys</b> files and the <b>brickdaw</b> folder to <b>roms/ports</b> on the SD card. Got an older version? Copy over it: your songs, exports and settings stay.</span></li>
+        <li><span class="dot">03</span><span>Start BrickDAW from Ports. The first start takes about half a minute: it unpacks the sounds, only once. Don't switch off while it does. Not in the list? Update the games list in the KNULLI menu.</span></li>
+        <li><span class="dot">04</span><span>Optional: plug in a USB MIDI keyboard. A keyboard and a USB audio card together need a USB hub.</span></li>
+      </ol>
+      <p class="note lcd">The first time you find a demo song, NIGHT DRIVE: press START to hear it. Hold SELECT on any page for its controls. SELECT + START closes the app. Exports go to brickdaw/exports.</p>
+    </div>
+  </section>
+
+  <section id="feedback" class="band">
+    <div class="wrap section">
+      <h2>HAVE AN IDEA?</h2>
+      <p style="max-width:40em">Got an idea for BrickDAW? Tell me what you would like it to do.</p>
+      <div class="ctas">
+        <a class="btn primary" href="https://github.com/brickworldhub/brickworldhub.github.io/discussions/new?category=ideas" rel="noopener" target="_blank">Share an idea</a>
+      </div>
+      <p class="small">It goes to GitHub. No GitHub account? Email me at <a href="mailto:info@brickworldhub.com?subject=BrickDAW%20feedback">info@brickworldhub.com</a>.</p>
+    </div>
+  </section>
+
+  <section id="get-a-brick" class="band alt">
+    <div class="wrap section">
+      <div class="brick-box">
+        <img src="trimui-brick-colours.jpg" width="1200" height="900" alt="Four TrimUI Brick consoles in purple, white, red and black on a dark grey surface" loading="lazy">
+        <div class="brick-copy">
+          <h2>NO BRICK YET?</h2>
+          <p>BrickDAW runs on the TrimUI Brick, a small handheld console, with <a href="https://knulli.org/" rel="noopener" target="_blank">KNULLI</a> on its SD card. KNULLI is free: download it and follow the install guide at knulli.org. The app is free too: the Brick is the only thing you need to buy.</p>
+          <ul class="brick-specs">
+            <li>3.2" screen, 1024 × 768</li>
+            <li>USB-C for audio interfaces, USB synths and MIDI keyboards</li>
+            <li>Headphone jack out</li>
+            <li>3000 mAh battery, 159 g</li>
+            <li>White, black, red or purple</li>
+          </ul>
+          <div class="ctas">
+            <a class="btn primary" href="https://s.click.aliexpress.com/e/_c4ahArVf" rel="sponsored nofollow noopener" target="_blank">Buy on AliExpress</a>
+            <a class="btn" href="https://link.amazon/B07K0RcVx" rel="sponsored nofollow noopener" target="_blank">Buy on Amazon</a>
+          </div>
+          <p class="small">Check today's price on AliExpress or Amazon. These are affiliate links: if you buy through them, I get a small commission and you pay the same price. It helps me keep the apps free. As an Amazon Associate I earn from qualifying purchases.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer class="site-footer band">
+  <div class="wrap">
+    <a class="logo dot" href="index.html">BRICKWORLD</a>
+    <span>Made by Alessandro Pietrosanti · <a href="mailto:info@brickworldhub.com">info@brickworldhub.com</a> · <a href="https://www.instagram.com/brickworld_hub/" rel="me noopener" target="_blank">Instagram</a> · <a href="https://ko-fi.com/brickworld" rel="noopener" target="_blank">Support on Ko-fi</a></span>
+    <p class="legal">Free and open source under the <a href="https://www.gnu.org/licenses/gpl-3.0.html" rel="noopener" target="_blank">GPL-3.0</a> licence. TrimUI, Brick, Anbernic and RG40XXV are trademarks of their owners. BrickWorld is not affiliated with TrimUI or Anbernic. <a href="privacy.html">Privacy</a> · <a href="#" data-cookie-settings>Cookie settings</a></p>
+  </div>
+</footer>
+
+<script src="consent.js"></script>
+</body>
+</html>
