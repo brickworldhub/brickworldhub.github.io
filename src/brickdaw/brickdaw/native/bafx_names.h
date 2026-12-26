@@ -1,0 +1,27 @@
+/* BrickAmbientFX's engine (bafx.c, unchanged) lives in the same library: its functions get their own names */
+#define eng_cap_device bfx_cap_device
+#define eng_cap_error bfx_cap_error
+#define eng_cap_format bfx_cap_format
+#define eng_clear bfx_clear
+#define eng_create bfx_create
+#define eng_device bfx_device
+#define eng_error bfx_error
+#define eng_ir_set bfx_ir_set
+#define eng_ir_state bfx_ir_state
+#define eng_neural_set bfx_neural_set
+#define eng_neural_state bfx_neural_state
+#define eng_perf bfx_perf
+#define eng_perf_amounts bfx_perf_amounts
+#define eng_perf_move bfx_perf_move
+#define eng_process bfx_process
+#define eng_pull bfx_pull
+#define eng_push_input bfx_push_input
+#define eng_scope bfx_scope
+#define eng_set_buffer bfx_set_buffer
+#define eng_set_capture bfx_set_capture
+#define eng_set_params bfx_set_params
+#define eng_set_target bfx_set_target
+#define eng_start bfx_start
+#define eng_status bfx_status
+#define eng_tuner bfx_tuner
+#define eng_tuner_read bfx_tuner_read

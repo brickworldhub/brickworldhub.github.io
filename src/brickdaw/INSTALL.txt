@@ -1,0 +1,16 @@
+BrickDAW v0.1.0 beta 2 - TrimUI Brick (KNULLI)
+
+1. Copy everything in this folder (BrickDAW.sh, the .keys files and the
+   brickdaw folder) to roms/ports on the SD card. You need about 300 MB free.
+2. Optional: connect a USB MIDI keyboard and / or a USB audio card to the
+   console's USB-C port (both together need a USB hub).
+3. Start BrickDAW from Ports. The first start takes longer: it unpacks the
+   sound library (once only). Don't switch off while it does.
+4. On Windows, use "Eject" before you take the SD card out.
+
+Your exports go to brickdaw/exports, your songs are in brickdaw/projects.
+Hold SELECT to see the controls. SELECT + START closes the app.
+If something goes wrong, brickdaw/log.txt says why.
+
+TrimUI, Brick, Anbernic and RG40XXV are trademarks of their owners.
+BrickWorld is not affiliated with TrimUI or Anbernic.
