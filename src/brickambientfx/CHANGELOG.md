@@ -1,5 +1,8 @@
 # BrickAmbientFX (Sarta Edition) - changes
 
+## 1.9.1 - 2026-12-28
+- Fix: Shimmer reverb and Shimmer delay no longer get noisy after a few minutes of playing.
+
 ## 1.9.0 - 2026-12-09
 ### New: FILTER block (FLT tab)
 - An envelope filter: the louder you play, the more it opens; under the Threshold it stays closed. Threshold,

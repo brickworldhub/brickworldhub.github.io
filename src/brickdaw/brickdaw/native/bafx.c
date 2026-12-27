@@ -373,9 +373,9 @@ static inline float ps_run(Pitch *s, float x, float ratio, float win) {
     float d2 = s->d + 0.5f * win;
     if (d2 >= win) d2 -= win;
     float y1, y2;
-    { float rp = (float)s->w - s->d - 1.0f; int i = (int)floorf(rp); float f = rp - i;
+    { float rp = (float)((s->w & PSMASK) + PSSIZE) - s->d - 1.0f; int i = (int)floorf(rp); float f = rp - i;
       float a = s->buf[i & PSMASK], b = s->buf[(i + 1) & PSMASK]; y1 = a + (b - a) * f; }
-    { float rp = (float)s->w - d2 - 1.0f; int i = (int)floorf(rp); float f = rp - i;
+    { float rp = (float)((s->w & PSMASK) + PSSIZE) - d2 - 1.0f; int i = (int)floorf(rp); float f = rp - i;
       float a = s->buf[i & PSMASK], b = s->buf[(i + 1) & PSMASK]; y2 = a + (b - a) * f; }
     float ph = s->d / win, g = 4.0f * ph * (1.0f - ph);   /* ~sin(pi ph), squared: smooth crossfade */
     g *= g;

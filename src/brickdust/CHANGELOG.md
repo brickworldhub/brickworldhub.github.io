@@ -1,5 +1,9 @@
 # BrickDust changelog
 
+## 0.4.1 beta 4 (2026-12-27)
+- Fix: the Shimmer reverb and the Shimmer delay (FX1 and FX2) got noisy after some minutes of playing. Now
+  they stay clean however long BrickDust runs.
+
 ## 0.4.1 beta 3 (2026-12-26)
 - New page FX1: EQ, MOD and DELAY from BrickAmbientFX, in their own chain before the glitch and the reverb
   (so they work together with the glitch). The old FX page (reverb, glitch) is now FX2: the tabs FX1 FX2

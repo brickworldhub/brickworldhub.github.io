@@ -1,4 +1,4 @@
-# BrickAmbientFX v1.9.0 - Sarta Edition
+# BrickAmbientFX v1.9.1 - Sarta Edition
 
 An ambient stereo multi-effect for the TrimUI Brick and the Anbernic RG40XXV (KNULLI). It is built on BrickFX 0.2.2 and takes its idea
 from the Zoom Neurig: compressor, amp and cabinet, modulation, delay and reverb, serial or split routing, stereo out
