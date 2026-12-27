@@ -1,4 +1,4 @@
-# BrickDust 0.4.1 beta 3
+# BrickDust 0.4.1 beta 4
 
 A granular synth you can play, for the TrimUI Brick (KNULLI). Out on 25 December 2026.
 This is a beta: it works well, but keep a copy of your sounds and tell us what you find.

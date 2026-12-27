@@ -62,7 +62,7 @@ import pygame
 
 APP_NAME = "BRICKDUST"
 VERSION = "0.4.1"
-BETA = "BETA 3"                   # e.g. "BETA 1" for a test version, "" for a final release
+BETA = "BETA 4"                   # e.g. "BETA 1" for a test version, "" for a final release
 SR = 48000
 BLOCK = 128                     # native processing block: 2.7 ms
 SCREEN_W, SCREEN_H = 1024, 768
