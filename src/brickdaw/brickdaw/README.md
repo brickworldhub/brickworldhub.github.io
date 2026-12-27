@@ -22,11 +22,11 @@ Notes, velocity, pitch bend, mod wheel, sustain pedal, program change (sound of 
 SET > CLOCK > FROM MIDI follows the tempo, start and stop of another machine.
 
 ## Exports
-`brickdaw/exports`: WAV, MP3, or a MIDI file to go on in your DAW.
+`brickdaw/exports`: WAV, MP3, a MIDI file to go on in your DAW, or a PDF score (melody and chord names) of the tracks you choose.
 
 ## Licences
 BrickDAW: GPL-3.0 (LICENSE). Effects: BrickAmbientFX (GPL-3.0). FluidSynth 2.6 (LGPL-2.1, with native/fluidsynth-brickdaw.patch), LAME 3.100 (LGPL), stb_vorbis (public domain).
-Sounds: MuseScore General (MIT, parts public domain or CC0), see sounds/MuseScore_General_LICENSE.txt. NumPy (BSD). Build: native/build.sh.
+Sounds: MuseScore General (MIT, parts public domain or CC0), see sounds/MuseScore_General_LICENSE.txt. NumPy (BSD). Music symbols in the PDF score: Bravura by Steinberg (OFL 1.1, LICENSE_Bravura_OFL.txt). Build: native/build.sh.
 The music you make with the sounds is yours.
 
 TrimUI, Brick, Anbernic and RG40XXV are trademarks of their owners. BrickWorld is not affiliated with TrimUI or Anbernic.

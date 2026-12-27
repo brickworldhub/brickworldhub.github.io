@@ -1,5 +1,15 @@
 # BrickDAW changelog
 
+## 0.1.0 beta 4 (2026-12-28)
+- Fixed: the Shimmer delay and the Shimmer reverb got noisy after some minutes. Now they stay clean, also in the exports.
+
+## 0.1.0 beta 3 (2026-12-26)
+- New export: PDF SCORE. Choose from 1 to 8 tracks and what each one puts on the paper: NOTES (a staff), CHORDS (the
+  chord names over the bars) or NOTES+CHORDS. Whole song or loop. The choice is saved with the song.
+- ROUND NOTES TO 1/16 or 1/8 makes the score easy to read. It changes the paper only, not your notes.
+- One staff is one line of music: when a track plays more notes together, the highest is written. Drum kits have no score,
+  and triplets are rounded to the nearest 1/16.
+
 ## 0.1.0 beta 2 (2026-12-26)
 - The effects are now BrickAmbientFX's own: MOD (chorus, ensemble, flanger, phaser), DELAY (digital, tape, analog,
   dual, reverse, shimmer, in time with the song) and REVERB (room, plate, hall, cloud, shimmer, bloom).

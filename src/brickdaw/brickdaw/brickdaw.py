@@ -56,7 +56,7 @@ import pygame
 
 APP_NAME = "BRICKDAW"
 VERSION = "0.1.0"
-BETA = "BETA 2"                  # "" for a final release
+BETA = "BETA 4"                  # "" for a final release
 SR = 48000
 BLOCK = 128
 SCREEN_W, SCREEN_H = 1024, 768
@@ -201,7 +201,7 @@ def new_track(bank, prog):
 
 
 def new_song():
-    return dict(name="NEW IDEA", bpm=100, key=9, scale=1, fx=dict(FX_DEFAULTS), loop=[0, 0, 4], tracks=[new_track(*s) for s in START_SOUNDS])
+    return dict(name="NEW IDEA", bpm=100, key=9, scale=1, fx=dict(FX_DEFAULTS), loop=[0, 0, 4], score=[], tracks=[new_track(*s) for s in START_SOUNDS])
 
 
 def check_song(s):
@@ -221,6 +221,8 @@ def check_song(s):
     on, a, b = (int(v) for v in out["loop"])
     a = clamp(a, 0, MAX_BARS - 1)
     out["loop"] = [1 if on else 0, a, clamp(b, a + 1, MAX_BARS)]
+    sc = out["score"] if isinstance(out["score"], list) else []
+    out["score"] = [int(clamp(int(v), 0, 3)) for v in (sc + [0] * NT)[:NT]] if sc else []         # [] = not chosen yet
     tr = []
     for i in range(NT):
         t = dict(new_track(*START_SOUNDS[i]))
@@ -882,7 +884,7 @@ SET_NAMES = dict(name="NAME", open="OPEN", save="SAVE", saveas="SAVE AS", new="N
                  scale="SCALE", quant="QUANTIZE", metro="METRONOME", countin="COUNT IN", midiin="INPUT", midich="CHANNEL",
                  clock="CLOCK", vel="VELOCITY", output="OUTPUT", latency="LATENCY", volume="VOLUME", display="COLOUR")
 UI_DEFAULTS = dict(output=BRICK_OUT, latency=0, display=0, midich=0, clock=0, vel=0, quant=4, metro=1, countin=1, volume=0.85, grid=3,
-                   xfmt=0, xq=[0, 1, 0], xwhat=0, xfiles=0, xtail=1)
+                   xfmt=0, xq=[0, 1, 0], xwhat=0, xfiles=0, xtail=1, xgrid=1)
 
 
 class App:
@@ -1092,7 +1094,7 @@ class App:
         except Exception:
             pass
         lims = dict(latency=3, display=len(PALETTE_NAMES), midich=17, clock=2, vel=4, quant=len(QUANTS), metro=3, countin=3,
-                    grid=len(GRIDS), xfmt=3, xwhat=2, xfiles=2, xtail=2)
+                    grid=len(GRIDS), xfmt=4, xwhat=2, xfiles=2, xtail=2, xgrid=2)
         for k, n in lims.items():
             if not 0 <= self.ui[k] < n:
                 self.ui[k] = UI_DEFAULTS[k]
@@ -1831,7 +1833,7 @@ class App:
         u, s = self.ui, self.song
         if k in ("open", "save", "saveas", "new"):
             return ">"
-        return {"name": lambda: s["name"], "export": lambda: "WAV MP3 MIDI", "bpm": lambda: "MIDI CLOCK" if self.engine.s["ext"] else f"{s['bpm']} BPM",
+        return {"name": lambda: s["name"], "export": lambda: "WAV MP3 MIDI PDF", "bpm": lambda: "MIDI CLOCK" if self.engine.s["ext"] else f"{s['bpm']} BPM",
                 "key": lambda: NOTE_NAMES[s["key"]], "scale": lambda: SCALES[s["scale"]][0], "quant": lambda: QUANTS[u["quant"]][0],
                 "metro": lambda: METROS[u["metro"]], "countin": lambda: ["OFF", "1 BAR", "2 BARS"][u["countin"]],
                 "midiin": lambda: f"{len(self.midi.devices)} CONNECTED" if self.midi.devices else "NONE",
@@ -1963,14 +1965,80 @@ class App:
     def export_rows(self):
         u = self.ui
         f = u["xfmt"]
-        rows = [("xfmt", "FORMAT", ["WAV", "MP3", "MIDI"][f])]
+        rows = [("xfmt", "FORMAT", ["WAV", "MP3", "MIDI", "PDF SCORE"][f])]
+        if f == 3:
+            rows.append(("xtracks", "TRACKS", self.score_text()))
         if f < 2:
             rows.append(("xq", "QUALITY", (["48 KHZ 16 BIT", "48 KHZ 24 BIT"] if f == 0 else ["128 KBIT", "192 KBIT", "320 KBIT"])[u["xq"][f]]))
         a, b = self.song["loop"][1:]
         rows.append(("xwhat", "WHAT", ["WHOLE SONG", f"LOOP {a + 1}-{b}"][u["xwhat"]]))
         if f < 2:
             rows += [("xfiles", "FILES", ["ONE STEREO MIX", "ONE PER TRACK"][u["xfiles"]]), ("xtail", "REVERB TAIL", ["OFF", "ON"][u["xtail"]])]
+        if f == 3:
+            rows.append(("xgrid", "ROUND NOTES TO", ["1/8", "1/16"][u["xgrid"]]))
         return rows
+
+    # PDF score: what every track puts on the paper (0 off, 1 notes, 2 chords, 3 both); the chords come from one track
+    def score_modes(self):
+        """The choice saved with the song, without the drum kits. Nothing chosen yet: the notes of the selected track."""
+        tr = self.song["tracks"]
+        sc = self.song["score"] or [int(i == self.tr) for i in range(NT)]
+        return [0 if t["bank"] >= 128 else v for t, v in zip(tr, sc)]
+
+    def score_text(self):
+        m = self.score_modes()
+        n = " ".join(str(i + 1) for i, v in enumerate(m) if v & 1)
+        c = next((i + 1 for i, v in enumerate(m) if v & 2), 0)
+        return (n + (f" + CHORDS {c}" if c else "") if n else f"CHORDS {c}" if c else "NONE")
+
+    def score_button(self, btn):
+        d = self.dialog
+        if btn in ("up", "down"):
+            d["trow"] = (d["trow"] + (1 if btn == "down" else -1)) % NT
+        elif btn in ("left", "right"):
+            i, m = d["trow"], self.score_modes()
+            if self.song["tracks"][i]["bank"] >= 128:
+                self.show_toast("NO SCORE FOR DRUM KITS")
+                return
+            m[i] = (m[i] + (1 if btn == "right" else -1)) % 4
+            if m[i] & 2:
+                m = [v if k == i else v & 1 for k, v in enumerate(m)]
+            self.song["score"] = m
+            self.changed()
+        elif btn in ("a", "b"):
+            d["pick"] = False
+        elif btn == "start":
+            self.export_go()
+
+    def score_go(self, a, b):
+        """Writes the PDF at once: even a long song takes about a second."""
+        t0 = time.time()
+        m = self.score_modes()
+        if not any(m):
+            self.show_toast("CHOOSE A TRACK FIRST")
+            return
+        name = self.export_name("pdf")
+        try:
+            import score
+            r = score.make(self.song, m, [self.sound_name(t) for t in self.song["tracks"]], a, b, (240, 120)[self.ui["xgrid"]])
+            if r is None:
+                self.show_toast("NO NOTES IN THESE TRACKS")
+                return
+            with open(os.path.join(EXPORTS_DIR, name + ".pdf"), "wb") as f:
+                f.write(r[0])
+                f.flush()
+                os.fsync(f.fileno())
+            self.dialog = None
+            self.show_toast(f"EXPORTED {name}.PDF, {r[1]} PAGE" + ("S" if r[1] > 1 else ""), 3)
+            print(f"score: {name}.pdf, {r[1]} pages, tracks {m}, {time.time() - t0:.2f} s", flush=True)
+        except OSError as e:
+            self.show_toast("NOT EXPORTED: SD CARD FULL?", 3)
+            print("score export:", e, flush=True)
+        except Exception:
+            import traceback
+            self.show_toast("THE SCORE DIDN'T WORK. SEE LOG.TXT", 3)
+            traceback.print_exc()
+            sys.stderr.flush()
 
     def export_range(self):
         return tuple(v * BAR for v in self.song["loop"][1:]) if self.ui["xwhat"] else (0, song_bars(self.song) * BAR)
@@ -1983,7 +2051,12 @@ class App:
                 self.exporting["cancel"] = True
                 self.engine.lib.eng_export_cancel(self.engine.h)
             return
-        if btn in ("up", "down"):
+        if d.get("pick"):
+            self.score_button(btn)
+            return
+        if u["xfmt"] == 3 and rows[d["row"]][0] == "xtracks" and btn in ("a", "left", "right"):
+            d["pick"], d["trow"] = True, self.tr
+        elif btn in ("up", "down"):
             d["row"] = (d["row"] + (1 if btn == "down" else -1)) % len(rows)
         elif btn in ("left", "right"):
             k, s = rows[d["row"]][0], 1 if btn == "right" else -1
@@ -1992,11 +2065,11 @@ class App:
                 q[u["xfmt"]] = (q[u["xfmt"]] + s) % (2 if u["xfmt"] == 0 else 3)
                 u["xq"] = q
             else:
-                u[k] = (u[k] + s) % (3 if k == "xfmt" else 2)
+                u[k] = (u[k] + s) % (4 if k == "xfmt" else 2)
             self.ui_changed()
         elif btn == "b":
             self.dialog = None
-        elif btn == "a":
+        elif btn == "a" or btn == "start":
             self.export_go()
 
     def export_name(self, ext):
@@ -2016,6 +2089,9 @@ class App:
         self.stop()
         os.makedirs(EXPORTS_DIR, exist_ok=True)
         a, b = self.export_range()
+        if u["xfmt"] == 3:
+            self.score_go(a, b)
+            return
         ext = ["wav", "mp3", "mid"][u["xfmt"]]
         name = self.export_name(ext)
         if ext == "mid":
@@ -2853,9 +2929,25 @@ class App:
         else:
             self.footer("A NAME AND SAVE", "B CANCEL", "</> 10")
 
+    def draw_score_tracks(self):
+        L, d = self.lcd, self.dialog
+        L.bar(1, 18, 254, 11)
+        L.text(4, 20, "TRACKS ON THE SCORE", inv=True)
+        m = self.score_modes()
+        for i, t in enumerate(self.song["tracks"]):
+            r = "- NO SCORE -" if t["bank"] >= 128 else ("- EMPTY -" if not t["notes"] and not m[i] else ["OFF", "NOTES", "CHORDS", "NOTES+CHORDS"][m[i]])
+            self.row(1, 35 + i * 13, 254, f"{i + 1}  {L.fit(self.sound_name(t), 150)}", r, on=i == d["trow"])
+        L.hline(2, 142, 252, dotted=True)
+        L.text(4, 149, "OFF / NOTES / CHORDS / NOTES+CHORDS")
+        L.text(4, 162, "CHORDS COME FROM ONE TRACK ONLY")
+        self.footer("</> CHANGE", "START EXPORT", "A DONE")
+
     def draw_export(self):
         L, d = self.lcd, self.dialog
         L.erase(0, 15, LCD_W, LCD_H - 15)
+        if d.get("pick"):
+            self.draw_score_tracks()
+            return
         L.frame(20, 30, 216, 130)
         L.bar(22, 32, 212, 11)
         L.text(25, 34, "EXPORT", inv=True)
@@ -2875,10 +2967,17 @@ class App:
             self.footer("", "B CANCEL")
             return
         size = secs * SR * 2 * (2 + u["xq"][0]) if u["xfmt"] == 0 else secs * (128, 192, 320)[u["xq"][1]] * 125
-        L.text(26, 119, f"{int(secs) // 60}:{int(secs) % 60:02d}" + (f"   ABOUT {size / 1e6:.1f} MB" if u["xfmt"] < 2 else "   OPENS IN ANY DAW"))
+        if u["xfmt"] == 3:
+            n, k = sum(v & 1 for v in self.score_modes()), (b - a) // BAR
+            L.text(26, 119, (f"{n} STA" + ("VES" if n > 1 else "FF") if n else "CHORDS ONLY") + f"   {k} BAR" + ("S" if k > 1 else ""))
+        else:
+            L.text(26, 119, f"{int(secs) // 60}:{int(secs) % 60:02d}" + (f"   ABOUT {size / 1e6:.1f} MB" if u["xfmt"] < 2 else "   OPENS IN ANY DAW"))
         L.text(26, 134, "THE FILE GOES TO")
         L.text(26, 146, "ROMS/PORTS/BRICKDAW/EXPORTS")
-        self.footer("</> CHANGE", "A EXPORT", "B CANCEL")
+        if u["xfmt"] == 3 and self.export_rows()[d["row"]][0] == "xtracks":
+            self.footer("A CHOOSE", "START EXPORT", "B CANCEL")
+        else:
+            self.footer("</> CHANGE", "A EXPORT", "B CANCEL")
 
     def draw_dialog(self):
         L, d = self.lcd, self.dialog
