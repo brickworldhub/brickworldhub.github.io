@@ -57,7 +57,7 @@ import pygame
 
 APP_NAME = "BRICKAMBIENTFX"
 EDITION = "SARTA EDITION"
-VERSION = "1.9.0"
+VERSION = "1.9.1"
 BETA = ""                         # e.g. "BETA 1" for a test version, "" for a final release
 SR = 48000
 BLOCK = 128                     # native processing block: 2.7 ms
