@@ -1,5 +1,9 @@
 # BrickDust changelog
 
+## 0.4.1 beta 5 (2026-12-29)
+- On the REC page BrickDust's own notes are silent: MIDI doesn't play BrickDust there, so with a synth
+  on USB you hear only the synth. Back on the other pages everything plays again (a HOLD chord too).
+
 ## 0.4.1 beta 4 (2026-12-27)
 - Fix: the Shimmer reverb and the Shimmer delay (FX1 and FX2) got noisy after some minutes of playing. Now
   they stay clean however long BrickDust runs.

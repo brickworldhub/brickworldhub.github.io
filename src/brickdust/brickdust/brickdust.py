@@ -62,7 +62,7 @@ import pygame
 
 APP_NAME = "BRICKDUST"
 VERSION = "0.4.1"
-BETA = "BETA 4"                   # e.g. "BETA 1" for a test version, "" for a final release
+BETA = "BETA 5"                   # e.g. "BETA 1" for a test version, "" for a final release
 SR = 48000
 BLOCK = 128                     # native processing block: 2.7 ms
 SCREEN_W, SCREEN_H = 1024, 768
@@ -3020,9 +3020,12 @@ class App:
         return PAGES[getattr(self, "page", 0)] == "REC" or r.recording or r.starting
 
     def rec_mute(self):
-        """While recording from USB, BrickDust's own notes are silent: you hear only what you record."""
+        """On the REC page (and while recording) BrickDust's own notes are silent: you hear only the source
+        you record (user, 2026-12-29). The trim preview is not affected."""
         r = getattr(self, "recorder", None)
-        return bool(r is not None and r.usb and (r.recording or r.starting))
+        if r is None:
+            return False
+        return PAGES[getattr(self, "page", 0)] == "REC" or bool(r.recording or r.starting)
 
     def shown_pages(self):
         """LAYER is hidden in LIVE (user, 2026-12-17)."""
