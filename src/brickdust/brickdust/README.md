@@ -1,4 +1,4 @@
-# BrickDust 0.4.1 beta 4
+# BrickDust 0.4.1 beta 5
 
 A granular synth you can play, for the TrimUI Brick (KNULLI). Out on 25 December 2026.
 This is a beta: it works well, but keep a copy of your sounds and tell us what you find.
@@ -51,8 +51,8 @@ With LIVE, the grains play on the sound coming in from a USB audio card, in real
   Channel (1, 2, 1+2 or Stereo), Input gain, Normalize. A on Record starts, A again stops; then give the take
   a name (first the TRIM editor: move S and E to cut the silence, Y = auto, X = listen). It is saved to `samples/recordings`, loads into this sound and its root note is found by ear.
   With the internal mic the sound stops while recording (the console can't do both); on a USB card it keeps going.
-  Monitor (USB only): you hear the input while on REC or recording; while recording, BrickDust's
-  own notes are silent. Source and Input here are also the input for LIVE.
+  Monitor (USB only): you hear the input while on REC or recording. On REC, BrickDust's own notes are
+  silent. Source and Input here are also the input for LIVE.
 - **LIVE** (first row of GRAIN, needs a USB source chosen on REC): the grains play on what comes in, in
   real time, from the last 16 seconds of it. GRAIN then shows Root note, Back in time (Now = right away),
   Dry / wet and Freeze (also Y) in place of Sample and Position; Reverse and the LAYER page are hidden.
