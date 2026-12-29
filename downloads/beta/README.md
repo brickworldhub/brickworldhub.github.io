@@ -12,5 +12,6 @@ Feedback is very welcome: info@brickworldhub.com
 | BrickCompanion – sound source for analog synths (oscillators, arpeggiator, mod) | 0.5.0 beta 1 | TrimUI Brick, Anbernic RG40XXV | [zip](brickcompanion/BrickCompanion_v0.5.0_beta1.zip) · [readme](brickcompanion/README.md) |
 | BrickDAW – notepad for musical ideas (8 tracks, 217 sounds, BrickAmbientFX effects, WAV / MP3 / MIDI / PDF score export) | 0.1.0 beta 5 | TrimUI Brick, Anbernic RG40XXV | [zip](brickdaw/BrickDAW_v0.1.0_beta5.zip) · [manual (PDF)](brickdaw/BrickDAW_Manual_v0.1.0_beta5.pdf) |
 | BrickDust – granular synth you can play (MIDI notes and chords, MIDI clock, LIVE grains on the USB input) | 0.4.1 beta 5 | TrimUI Brick, Anbernic RG40XXV | [zip](brickdust/BrickDust_v0.4.1_beta5.zip) · [manual (PDF)](brickdust/BrickDust_Manual_v0.4.1_beta3.pdf) |
+| BrickElements – live effect that shapes your sound with water, fire, air and earth (USB input, presets, MIDI learn) | 0.4.0 beta 1 | TrimUI Brick | [zip](brickelements/BrickElements_v0.4.0_beta1.zip) · [read me](brickelements/BrickElements_README_v0.4.0_beta1.md) |
 
 TrimUI, Brick, Anbernic and RG40XXV are trademarks of their owners. BrickWorld is not affiliated with TrimUI or Anbernic.

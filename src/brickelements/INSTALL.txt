@@ -1,0 +1,45 @@
+BrickElements 0.4.0 BETA 1 - TrimUI Brick (KNULLI)
+WATER, FIRE, AIR and EARTH. Two at a time, and every pair becomes a new sound.
+
+1. Copy everything in this folder (the BrickElements .sh and .keys files and the
+   brickelements folder) to roms/ports on the SD card, over the old version.
+2. Start the Brick, then connect your USB audio device (synth or audio interface).
+   Plug it in after start-up, not before.
+3. Connect the headphone jack to your audio interface.
+4. Start BrickElements from Ports.
+
+PLAY page
+  Y water   X air   A fire   B earth
+  press once          the element is on (it starts from 0) and the D-pad is its own
+  press twice, quick  the element is off
+  UP / DOWN           its level: one press 5%, hold to go on, twice quick = 100% or 0
+  LEFT / RIGHT        with two elements on: the border moves that way (the mix)
+  START               calm, START again brings the mix back
+  START held 1 second save the sound
+Two elements never go over 100% together: raise one and the other makes room.
+Near 50 / 50 they become something new:
+  water + fire  STEAM     water + air  FOG       water + earth  MUD
+  fire + air    WILDFIRE  fire + earth LAVA      air + earth    DUST
+Everywhere
+  tap SELECT = freeze the reverb   hold SELECT = controls
+  L1 / R1 page   L2 / R2 presets   SELECT + START = quit
+Other pages: up / down to choose, left / right to change (tap = fine, hold = faster).
+
+MIDI page: control it all from a pad, a pedal or a knob
+  Choose a row, press A, then move the control. B clears a row.
+  Y X A B and the arrows: any button, pad, pedal or key. Same rules as on the Brick
+  (two quick hits = off, or 100% / 0). Use buttons that go back up by themselves.
+  LEVEL and MIX: a knob or an expression pedal. LEVEL is the element in control,
+  MIX is the border between the two.
+On the element pages, PLAYING NOW shows how much of each setting you really hear:
+it follows the level on PLAY, and the mix.
+
+Presets: 0-15 come with the app, 16-127 are yours
+  Hold START for a second, choose a slot, type a name. START = OK.
+  L2 / R2 go through them, a MIDI program change (0-127) picks one directly.
+  A star means you changed the preset. If you go to another one without saving, your
+  sound waits next to it as LAST. It is there even after you quit.
+  SET page, Clear preset: empties the slot you are on.
+  Your presets are in brickelements/user_presets.json: keep a copy of it.
+If something goes wrong, brickelements/log.txt says why.
+GPL-3.0-or-later. brickworldhub.com
