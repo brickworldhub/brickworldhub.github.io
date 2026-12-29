@@ -1,5 +1,11 @@
 # BrickDAW changelog
 
+## 0.1.0 beta 5 (2026-12-29)
+- New in the X menu of SONG: CLEAR WHOLE TRACK takes away all the notes of the track, with or without the loop. The sound
+  and the mix stay. UNDO brings the notes back.
+- CLEAR THIS TRACK is now called CLEAR THESE BARS (or CLEAR THIS BAR), because that is what it does.
+- SET: the text of the EXPORT row was cut. Fixed.
+
 ## 0.1.0 beta 4 (2026-12-28)
 - Fixed: the Shimmer delay and the Shimmer reverb got noisy after some minutes. Now they stay clean, also in the exports.
 

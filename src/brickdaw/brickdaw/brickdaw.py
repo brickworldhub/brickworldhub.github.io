@@ -56,7 +56,7 @@ import pygame
 
 APP_NAME = "BRICKDAW"
 VERSION = "0.1.0"
-BETA = "BETA 4"                  # "" for a final release
+BETA = "BETA 5"                  # "" for a final release
 SR = 48000
 BLOCK = 128
 SCREEN_W, SCREEN_H = 1024, 768
@@ -1551,7 +1551,8 @@ class App:
         if self.clip:
             n = self.clip["bars"]
             items.append((f"PASTE {n} BAR{'S' if n > 1 else ''} AT BAR {self.cbar + 1}", self.paste))
-        items += [("REPEAT RIGHT AFTER", lambda: self.repeat_bars(a, b)), ("CLEAR THIS TRACK", lambda: self.clear_bars(a, b, [self.tr])),
+        items += [("REPEAT RIGHT AFTER", lambda: self.repeat_bars(a, b)), ("CLEAR THESE BARS" if b > a + 1 else "CLEAR THIS BAR", lambda: self.clear_bars(a, b, [self.tr])),
+                  ("CLEAR WHOLE TRACK", self.clear_track),
                   ("DELETE BARS, ALL TRACKS", lambda: self.delete_bars(a, b)), ("INSERT EMPTY BARS HERE", lambda: self.insert_bars(b - a)),
                   ("LOOP OFF" if self.song["loop"][0] else "LOOP ON", self.toggle_loop), ("UNDO", self.do_undo)]
         self.menu(f"{rng}  T{self.tr + 1} {self.short_name(self.song['tracks'][self.tr], 12)}", items)
@@ -1633,6 +1634,17 @@ class App:
         for i in tracks:
             self.cut_range(self.song["tracks"][i], a * BAR, b * BAR)
         self.changed(notes=True)
+
+    def clear_track(self):
+        """All the notes, bend and mod wheel of the selected track; its sound and its mix stay."""
+        t = self.song["tracks"][self.tr]
+        if not t["notes"] and not t["ctl"]:
+            self.show_toast("THIS TRACK IS EMPTY")
+            return
+        self.snap_undo()
+        t["notes"], t["ctl"] = [], []
+        self.changed(notes=True)
+        self.show_toast(f"TRACK {self.tr + 1} CLEARED")
 
     def delete_bars(self, a, b):
         self.snap_undo()
@@ -1833,7 +1845,7 @@ class App:
         u, s = self.ui, self.song
         if k in ("open", "save", "saveas", "new"):
             return ">"
-        return {"name": lambda: s["name"], "export": lambda: "WAV MP3 MIDI PDF", "bpm": lambda: "MIDI CLOCK" if self.engine.s["ext"] else f"{s['bpm']} BPM",
+        return {"name": lambda: s["name"], "export": lambda: ">", "bpm": lambda: "MIDI CLOCK" if self.engine.s["ext"] else f"{s['bpm']} BPM",
                 "key": lambda: NOTE_NAMES[s["key"]], "scale": lambda: SCALES[s["scale"]][0], "quant": lambda: QUANTS[u["quant"]][0],
                 "metro": lambda: METROS[u["metro"]], "countin": lambda: ["OFF", "1 BAR", "2 BARS"][u["countin"]],
                 "midiin": lambda: f"{len(self.midi.devices)} CONNECTED" if self.midi.devices else "NONE",
