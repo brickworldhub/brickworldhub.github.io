@@ -57,7 +57,7 @@ import pygame
 
 APP_NAME = "BRICKAMBIENTFX"
 EDITION = "SARTA EDITION"
-VERSION = "1.9.1"
+VERSION = "1.10.0"
 BETA = ""                         # e.g. "BETA 1" for a test version, "" for a final release
 SR = 48000
 BLOCK = 128                     # native processing block: 2.7 ms
@@ -213,6 +213,24 @@ P_EF_MODE = Param("ef_mode", "Mode", "enum", opts=["Low-pass", "High-pass"])
 P_EF_RANGE = Param("ef_range", "Range", "lin", 0, 1, 0.02)
 P_EF_RES = Param("ef_res", "Resonance", "lin", 0, 1, 0.02)
 P_EF_MIX = Param("ef_mix", "Mix", "lin", 0, 1, 0.02)
+# 1.10.0 TAPE block: what a tape machine does (saturation, wow and flutter, head bump, top end, hiss, dropouts),
+# made to be played with as an effect too
+TAPE_TYPES = ["Off", "Studio", "Cassette", "Worn"]
+P_TP_TYPE = Param("tp_type", "Type", "enum", opts=TAPE_TYPES)
+P_TP_DRIVE = Param("tp_drive", "Drive", "lin", 0, 1, 0.02)
+P_TP_WOW = Param("tp_wow", "Wow", "lin", 0, 1, 0.02)
+P_TP_FLUT = Param("tp_flut", "Flutter", "lin", 0, 1, 0.02)
+P_TP_AGE = Param("tp_age", "Age", "lin", 0, 1, 0.02)
+P_TP_HISS = Param("tp_hiss", "Hiss", "lin", 0, 1, 0.02)
+P_TP_DROP = Param("tp_drop", "Dropouts", "lin", 0, 1, 0.02)
+P_TP_MIX = Param("tp_mix", "Mix", "lin", 0, 1, 0.02)
+def f_speed(v):
+    st = 12 * math.log2(max(v, 1e-6))
+    return f"x{v:.2f}" if abs(st) < 0.05 else f"x{v:.2f} {st:+.0f} ST"
+
+
+P_TP_SPEED = Param("tp_speed", "Speed", "exp", 0.25, 2.0, 0.04, f_speed)   # 1.10.0 beta 2; beta 3: the pitch follows
+TAPE_PARAMS = [P_TP_TYPE, P_TP_SPEED, P_TP_DRIVE, P_TP_WOW, P_TP_FLUT, P_TP_AGE, P_TP_HISS, P_TP_DROP, P_TP_MIX]
 FLT_PARAMS = [P_FLT_TYPE, P_EF_THR, P_EF_ATK, P_EF_REL, P_EF_MODE, P_EF_FLOOR, P_EF_RANGE, P_EF_RES, P_EF_MIX]
 MOD_PARAMS = [P_MOD_TYPE, P_MOD_RATE, P_MOD_SYNC, P_MOD_DEPTH, P_MOD_COLOR, P_MOD_MIX]
 P_GL_EVENTS = Param("gl_events", "Events", "events")                 # glitch only (1.5.0); A opens the grid
@@ -282,9 +300,10 @@ EQ_PARAMS = [P_EQ_TYPE, P_EQ_LCUT, P_EQ_LOW, P_EQ_LOWF, P_EQ_LMID, P_EQ_LMIDF, P
 
 # ---- chain order (1.7.0): the six blocks; the order is stored as 6 digits base 6 (0 = the usual order)
 BLOCKS = [("COMP", "cmp_type"), ("EQ", "eq_type"), ("AMP", "amp_type"), ("MOD", "mod_type"), ("DELAY", "dly_type"),
-          ("REVERB", "rev_type"), ("FILTER", "flt_type")]
-B_SHORT = ["CMP", "EQ", "AMP", "MOD", "DLY", "REV", "FLT"]
+          ("REVERB", "rev_type"), ("FILTER", "flt_type"), ("TAPE", "tp_type")]
+B_SHORT = ["CMP", "EQ", "AMP", "MOD", "DLY", "REV", "FLT", "TAP"]
 B_FLT = 6                                         # 1.9.0: the FILTER block; its place is stored on its own (flt_pos)
+B_TAPE = 7                                        # 1.10.0: the TAPE block; its place is stored on its own (tp_pos)
 ORDER_DEFAULT = [0, 2, 1, 3, 4, 5]               # COMP, AMP, EQ, MOD, DELAY, REVERB
 
 
@@ -301,17 +320,21 @@ def order_encode(order):
     return 0 if list(order) == ORDER_DEFAULT else sum(b * 6 ** k for k, b in enumerate(order))
 
 
-ORDER7_DEFAULT = [B_FLT] + ORDER_DEFAULT          # 1.9.0: the usual order with the FILTER first
+ORDER7_DEFAULT = [B_FLT] + ORDER_DEFAULT + [B_TAPE]   # the usual order: FILTER first (1.9.0), TAPE last (1.10.0)
 
 
 def full_order(p):
-    """The seven blocks in playing order: the six of `order` with the FILTER put in at `flt_pos`."""
+    """The eight blocks in playing order: the six of `order`, the FILTER put in at `flt_pos`, then the TAPE at
+    `tp_pos` (a place among those seven; 7 = last)."""
     o = order_decode(p["order"])
     o.insert(int(clamp(int(p.get("flt_pos", 0)), 0, 6)), B_FLT)
+    o.insert(int(clamp(int(p.get("tp_pos", 7)), 0, 7)), B_TAPE)
     return o
 
 
-def set_full_order(p, o7):
+def set_full_order(p, o8):
+    p["tp_pos"] = o8.index(B_TAPE)
+    o7 = [b for b in o8 if b != B_TAPE]
     p["flt_pos"] = o7.index(B_FLT)
     p["order"] = order_encode([b for b in o7 if b != B_FLT])
 
@@ -320,7 +343,7 @@ P_ORDER = Param("order", "Order", "order")
 
 # the five sections, in signal order: (name, type key, type names)
 SECTIONS = [("FILTER", "flt_type", FLT_TYPES), ("COMP", "cmp_type", CMP_TYPES), ("AMP", "amp_type", AMP_TYPES), ("MOD", "mod_type", MOD_TYPES),
-            ("DELAY", "dly_type", DLY_TYPES), ("REVERB", "rev_type", REV_TYPES)]
+            ("DELAY", "dly_type", DLY_TYPES), ("REVERB", "rev_type", REV_TYPES), ("TAPE", "tp_type", TAPE_TYPES)]
 CHAIN_PARAMS = [P_ORDER] + [Param(k, n.capitalize(), "enum", opts=o) for n, k, o in SECTIONS]
 
 PRESETS_VERSION = 1
@@ -333,6 +356,8 @@ PRESET_DEFAULTS = dict(on=1, tempo=90.0, routing=0, balance=0.5, spread=0.0, owi
                        rev_shift=12, dly_modsync=0,
                        ef_thr=-40.0, ef_atk=0.03, ef_rel=0.6, ef_floor=300.0, ef_mode=0,
                        flt_type=0, ef_range=0.6, ef_res=0.3, ef_mix=1.0, flt_pos=0,
+                       tp_type=0, tp_drive=0.5, tp_wow=0.2, tp_flut=0.2, tp_age=0.3, tp_hiss=0.0, tp_drop=0.0, tp_mix=1.0,
+                       tp_pos=7, tp_speed=1.0,
                        mod_type=0, mod_rate=0.5, mod_sync=0, mod_depth=0.5, mod_color=0.5, mod_mix=0.5,
                        dly_type=1, dly_time=0.48, dly_sync=0, dly_fb=0.45, dly_mix=0.3, dly_mode=1, dly_width=1.0,
                        dly_hicut=6000.0, dly_locut=120.0, dly_moddepth=0.2, dly_modrate=0.5, dly_color=0.3,
@@ -421,7 +446,7 @@ P_CCMAP = Param("ccmap", "CC map", "action", scope="ui")
 P_CCRESET = Param("ccreset", "Clear map", "action", scope="ui")
 
 # What a MIDI CC can move. "on" switches the effect, "tap" is a tap-tempo footswitch, "freeze" holds the tails.
-CC_TARGETS = {p.key: p for p in COMP_PARAMS + AMP_PARAMS + EQ_PARAMS + FLT_PARAMS + MOD_PARAMS + DELAY_PARAMS + REVERB_PARAMS + GLOBAL_PARAMS}
+CC_TARGETS = {p.key: p for p in COMP_PARAMS + AMP_PARAMS + EQ_PARAMS + FLT_PARAMS + TAPE_PARAMS + MOD_PARAMS + DELAY_PARAMS + REVERB_PARAMS + GLOBAL_PARAMS}
 CC_TARGETS["on"] = Param("on", "On/bypass", "switch")
 CC_TARGETS["tap"] = Param("tap", "Tap", "tap")
 CC_TARGETS["freeze"] = Param("freeze", "Freeze", "switch")
@@ -469,13 +494,14 @@ ENGINE_KEYS = ["on", "ingain", "outgain", "route", "trails", "freeze", "routing"
                "eq_highf", "eq_hcut", "eq_q", "order",
                "rev_shift",
                "ef_thr", "ef_atk", "ef_rel", "ef_floor", "ef_mode",
-               "flt_type", "ef_range", "ef_res", "ef_mix", "flt_pos"]
+               "flt_type", "ef_range", "ef_res", "ef_mix", "flt_pos",
+               "tp_type", "tp_drive", "tp_wow", "tp_flut", "tp_age", "tp_hiss", "tp_drop", "tp_mix", "tp_pos", "tp_speed"]
 STATUS_KEYS = ["in_l", "in_r", "out_l", "out_r", "load", "underruns", "cap_xruns", "rs_under", "fill", "ppm",
                "cap_open", "play_open", "rt", "cap_period", "play_buffer", "cur_time", "blocks", "cap_rate",
                "target", "priming", "cap_ch", "rs_over", "play_period", "rt_cap", "cap_frames", "cap_reads", "cap_raw",
                "cap_buffer", "cap_opens", "wpos", "nan_resets", "gr", "glitch_ev", "glitch_count", "frz", "tank_pk",
                "tank_clip", "dly_tail", "rev_tail", "cap_fmt", "cap_max_l", "cap_max_r",
-               "tun_pk", "perf_y", "perf_x", "nx_load", "ef_amt", "ef_lvl"]
+               "tun_pk", "perf_y", "perf_x", "nx_load", "ef_amt", "ef_lvl", "tp_vu", "tp_spd_now", "tp_drop_now", "tp_fl"]
 GLITCH_NAMES = ["", "REPEAT", "REVERSE", "OCTAVE", "STOP", "DROP",
                 "SHUFFLE", "RATCHET UP", "RATCHET DOWN", "PACKET LOSS", "CRUSH", "COMB",
                 "MOSAIC", "GRAIN SCATTER", "BIT FLIP", "FFT FREEZE", "FFT BLUR"]
@@ -1720,10 +1746,10 @@ class LCD:
 
 
 # 1.9.0: I/O is now page 1/2 of the SET tab (one more press of the tab button goes on to 2/2); new FLT tab
-PAGES = ["PLAY", "FX", "CMP", "AMP", "EQ", "FLT", "MOD", "DLY", "REV", "I/O", "SET"]
-TABS = ["PLAY", "FX", "CMP", "AMP", "EQ", "FLT", "MOD", "DLY", "REV", "SET"]
+PAGES = ["PLAY", "FX", "CMP", "AMP", "EQ", "FLT", "MOD", "DLY", "REV", "TAPE", "I/O", "SET"]   # 1.10.0: TAPE
+TABS = ["PLAY", "FX", "CMP", "AMP", "EQ", "FLT", "MOD", "DLY", "REV", "TAPE", "SET"]
 TAB_OF = {"I/O": "SET"}
-FX_PAGES = ("FX", "CMP", "AMP", "EQ", "FLT", "MOD", "DLY", "REV")
+FX_PAGES = ("FX", "CMP", "AMP", "EQ", "FLT", "MOD", "DLY", "REV", "TAPE")
 P_DISPLAY = Param("display", "Colour", "enum", opts=PALETTE_NAMES, scope="ui")
 
 
@@ -2309,21 +2335,24 @@ class App:
             o = full_order(self.p)
             i = d["idx"]
             if btn in ("left", "right"):
-                j = clamp(i + (1 if btn == "right" else -1), 0, 6)
+                j = clamp(i + (1 if btn == "right" else -1), 0, 7)
                 if d["held"] and j != i:
                     o[i], o[j] = o[j], o[i]
                     set_full_order(self.p, o)
                     self.mark_edited("order")
                     self.mark_edited("flt_pos")
+                    self.mark_edited("tp_pos")
                 d["idx"] = j
             elif btn == "a":
                 d["held"] = not d["held"]
             elif btn == "y":
                 self.p["order"] = 0
                 self.p["flt_pos"] = 0
+                self.p["tp_pos"] = 7
                 d["held"] = False
                 self.mark_edited("order")
                 self.mark_edited("flt_pos")
+                self.mark_edited("tp_pos")
             elif btn in ("b", "start"):
                 self.dialog = None
         elif d["kind"] == "plist":
@@ -2466,8 +2495,8 @@ class App:
             L.text(2, 19, "CHAIN ORDER")
             L.rtext(254, 19, "USUAL" if o == ORDER7_DEFAULT else "YOUR ORDER")
             L.hline(0, 29, LCD_W, dotted=True)
-            bw, gap, by, bh = 30, 5, 52, 30
-            x0 = (LCD_W - (7 * bw + 6 * gap)) // 2
+            bw, gap, by, bh = 26, 5, 52, 30
+            x0 = (LCD_W - (8 * bw + 7 * gap)) // 2
             for k, b in enumerate(o):
                 bx = x0 + k * (bw + gap)
                 on = bool(int(self.p[BLOCKS[b][1]]))
@@ -2478,7 +2507,7 @@ class App:
                     L.frame(bx, yy, bw, bh)
                 L.ctext(bx + bw // 2, yy + 7, B_SHORT[b], inv=on)
                 L.ctext(bx + bw // 2, yy + 18, "ON" if on else "OFF", inv=on)
-                if k < 6:
+                if k < 7:
                     L.text(bx + bw, by + bh // 2 - 3, ">")
                 if k == d["idx"]:                       # cursor: a bar under the block (a thick one while carried)
                     L.fill(bx + 4, by + bh + 4, bw - 8, 4 if d["held"] else 2)
@@ -2488,7 +2517,7 @@ class App:
             L.hline(0, 123, LCD_W, dotted=True)
             L.ctext(128, 128, "A PICK UP / PUT DOWN   LEFT RIGHT MOVE")
             L.ctext(128, 141, "Y USUAL ORDER   B DONE")
-            L.ctext(128, 154, "USUAL: FILTER COMP AMP EQ MOD DELAY REVERB")
+            L.ctext(128, 154, "USUAL: FLT CMP AMP EQ MOD DLY REV TAPE")
             return
         if d["kind"] == "plist":
             L.erase(0, 15, LCD_W, LCD_H - 15)
@@ -2748,6 +2777,9 @@ class App:
                     [("TONE", [P_WIDTH, P_HICUT, P_LOCUT, P_MODD, P_MODR, P_DLY_COLOR])]]
         if name == "FX":
             return [[("CHAIN", CHAIN_PARAMS)], [("ROUTING", GLOBAL_PARAMS)]]
+        if name == "TAPE":
+            return [[("TAPE", [P_TP_TYPE, P_TP_SPEED, P_TP_DRIVE, P_TP_WOW, P_TP_FLUT])],
+                    [("WEAR", [P_TP_AGE, P_TP_HISS, P_TP_DROP, P_TP_MIX])]]
         if name == "FLT":
             return [[("ENVELOPE", [P_FLT_TYPE, P_EF_THR, P_EF_ATK, P_EF_REL])],
                     [("FILTER", [P_EF_MODE, P_EF_FLOOR, P_EF_RANGE, P_EF_RES, P_EF_MIX])]]
@@ -3372,26 +3404,41 @@ class App:
         for i, name in enumerate(TABS):
             here = name == cur
             name = "\u25b6" if name == "PLAY" else name        # the PLAY tab is a play sign
-            w = L.width(name) + 2                                # 1.7: one more tab (EQ), so a little narrower
+            w = L.width(name) + 1                                # 1.10: eleven tabs (TAPE), so tighter still
             if here:
                 L.bar(x, 1, w, 11)
                 L.text(x + 1, 3, name, inv=True)
             else:
                 L.text(x + 1, 3, name)
             x += w + 2
+        tabs_end = x
         xr = 254
         on = bool(self.p["on"])
         frz = on and bool(self.p["freeze"])
         tag = "FRZ" if frz else "ON" if on else "BYP"
-        w = L.width(tag) + 6
+        w = L.width(tag) + 5
         if on:
             L.bar(xr - w, 1, w, 11)
             L.text(xr - w + 3, 3, tag, inv=True)
         else:
             L.frame(xr - w, 1, w, 11)
             L.text(xr - w + 3, 3, tag)
-        xr -= w + 4
-        xr -= L.rtext(xr, 3, f"P{self.ui['preset']}{'*' if self.edited else ''}") + 4
+        xr -= w + 3
+        # the preset number; when the tabs leave no room (P100-P127 edited, or freeze on) it loses its P, and then the
+        # tempo blink, so nothing ever runs into the tabs
+        pre = f"{self.ui['preset']}{'*' if self.edited else ''}"
+        blink = True
+        if xr - L.width("P" + pre) - 3 - 5 < tabs_end:
+            if xr - L.width(pre) - 3 - 5 >= tabs_end:
+                pre = pre
+            else:
+                blink = False
+        else:
+            pre = "P" + pre
+        xr -= L.rtext(xr, 3, pre) + 3
+        if not blink:
+            L.hline(0, 14, LCD_W)
+            return
         # tempo blink: quarter notes when synced, otherwise the delay time
         p = self.p
         bpm = self.bpm() or (p["tempo"] if int(p["dly_sync"]) or int(p["mod_sync"]) else None)
@@ -3518,7 +3565,7 @@ class App:
         p = self.p
         bypass = not p["on"]
         par = int(p["routing"]) in (1, 2)
-        by, bh = y + 4, 36
+        by, bh = y + 2, 26                                  # 1.10.0: eight blocks, so the boxes are shorter
         L.hline(x, by + bh // 2, w, dotted=True)
 
         tails = {"dly_type": self.engine.s.get("dly_tail", 0), "rev_type": self.engine.s.get("rev_tail", 0)}
@@ -3535,11 +3582,11 @@ class App:
             if one_line:
                 L.ctext(bx + bw // 2, byy + (bhh - 7) // 2, L.fit(f"{name} {label}", bw - 4), inv=on)
             else:
-                L.ctext(bx + bw // 2, byy + 7, name, inv=on)
-                L.ctext(bx + bw // 2, byy + 20, L.fit(label, bw - 4), inv=on)
+                L.ctext(bx + bw // 2, byy + 4, name, inv=on)
+                L.ctext(bx + bw // 2, byy + 15, L.fit(label, bw - 4), inv=on)
 
         order = full_order(p)
-        names = {B_FLT: ("FILTER", "flt_type", FLT_TYPES), 0: ("COMP", "cmp_type", CMP_TYPES), 1: ("EQ", "eq_type", OFFON), 2: ("AMP", "amp_type", AMP_TYPES),
+        names = {B_TAPE: ("TAPE", "tp_type", TAPE_TYPES), B_FLT: ("FILTER", "flt_type", FLT_TYPES), 0: ("COMP", "cmp_type", CMP_TYPES), 1: ("EQ", "eq_type", OFFON), 2: ("AMP", "amp_type", AMP_TYPES),
                  3: ("MOD", "mod_type", MOD_TYPES), 4: ("DELAY", "dly_type", DLY_TYPES), 5: ("REVERB", "rev_type", REV_TYPES)}
         items = []
         for b in order:                                   # in Split, delay and reverb are one fork where the first is
@@ -3557,12 +3604,12 @@ class App:
             if it == "fork":
                 L.erase(bx, by, fork_w, bh)
                 L.hline(bx, by + bh // 2, 4)
-                L.vline(bx + 4, by + 8, bh - 16)
-                L.hline(bx + 4, by + 8, 4)
-                L.hline(bx + 4, by + bh - 9, 4)
+                L.vline(bx + 4, by + 6, bh - 12)
+                L.hline(bx + 4, by + 6, 4)
+                L.hline(bx + 4, by + bh - 7, 4)
                 px, pw = bx + 9, fork_w - 9
-                box(px, by, pw, 17, "DLY", "dly_type", DLY_TYPES, one_line=True)
-                box(px, by + 19, pw, 17, "REV", "rev_type", REV_TYPES, one_line=True)
+                box(px, by, pw, 12, "DLY", "dly_type", DLY_TYPES, one_line=True)
+                box(px, by + 14, pw, 12, "REV", "rev_type", REV_TYPES, one_line=True)
                 bx += fork_w
             else:
                 nm, key, opts = names[it]
@@ -3594,6 +3641,184 @@ class App:
         nxt = np.append(ys[1:], ys[-1])
         self.lcd.columns(x0, np.minimum(ys, nxt), np.maximum(ys, nxt))
 
+
+    def draw_tape(self):
+        # the TAPE page has five rows on the left: the graph takes one text line more
+        self.draw_meters(18)
+        x, y, w, h = self.BOX
+        self.draw_tape_graph(x, y, w, h + 11)
+        self.draw_sections(111)
+        self.footer()
+
+    # ---- TAPE drawing helpers. 1.10.0 beta 2: everything that does not move is drawn once and kept as a mask,
+    # and the moving lines are drawn in one numpy step (one LCD.line per segment was far too slow on the Brick)
+    def _segs(self, segs, k=48):
+        """Many straight lines at once: segs = [(x0, y0, x1, y1), ...]."""
+        if not segs:
+            return
+        a = np.asarray(segs, float)
+        t = np.linspace(0.0, 1.0, k)[None, :]
+        xs = np.rint(a[:, 0:1] + (a[:, 2:3] - a[:, 0:1]) * t).astype(int).ravel()
+        ys = np.rint(a[:, 1:2] + (a[:, 3:4] - a[:, 1:2]) * t).astype(int).ravel()
+        ok = (xs >= 0) & (xs < LCD_W) & (ys >= 0) & (ys < LCD_H)
+        self.lcd.lit[ys[ok], xs[ok]] = True
+
+    def _circle(self, cx, cy, r):
+        a = np.linspace(0, 2 * np.pi, max(24, int(r * 8)), endpoint=False)
+        xs = np.rint(cx + r * np.cos(a)).astype(int)
+        ys = np.rint(cy + r * np.sin(a)).astype(int)
+        self.lcd.lit[np.clip(ys, 0, LCD_H - 1), np.clip(xs, 0, LCD_W - 1)] = True
+
+    def _disc(self, cx, cy, r0, r1):
+        """A ring of tape, drawn half-tone (masks kept per size)."""
+        cache = self.__dict__.setdefault("_tp_discs", {})
+        m = cache.get((r0, r1))
+        if m is None:
+            yy, xx = np.ogrid[-r1:r1 + 1, -r1:r1 + 1]
+            d = xx * xx + yy * yy
+            m = cache[(r0, r1)] = (d <= r1 * r1) & (d >= r0 * r0)
+        x0, y0 = cx - r1, cy - r1
+        if x0 < 0 or y0 < 0 or x0 + m.shape[1] > LCD_W or y0 + m.shape[0] > LCD_H:
+            return
+        sub = self.lcd.lit[y0:y0 + m.shape[0], x0:x0 + m.shape[1]]
+        half = ((np.arange(m.shape[0])[:, None] + y0 + np.arange(m.shape[1])[None, :] + x0) % 2) == 0
+        sub |= m & half
+
+    def _tape_geom(self, t, x, y, w, h):
+        """Where everything sits, for one machine type."""
+        if t == 1:
+            return dict(cy=y + 32, r=23, lx=x + 34, rx=x + 124, hy=y + 64, g1=x + 52, g2=x + 106,
+                        heads=(x + 67, x + 79, x + 91), vu=(x + 162, y + 7, 84, 58))
+        sx, sy, sw, sh = x + 6, y + 13, 144, 56
+        wx, wy, ww, wh = sx + 24, sy + 18, sw - 48, 22
+        return dict(shell=(sx, sy, sw, sh), win=(wx, wy, ww, wh), cy=wy + wh // 2, lx=sx + 40, rx=sx + sw - 40,
+                    ty=sy + sh - 7, vu=(x + 162, y + 7, 84, 58))
+
+    def _tape_static(self, t, x, y, w, h):
+        """The parts that never move: frame, reels' rims or the cassette shell, heads, VU scale. Drawn once."""
+        key = (t, x, y, w, h)
+        cache = self.__dict__.setdefault("_tp_static", {})
+        if key not in cache:
+            L = self.lcd
+            keep = L.lit.copy()
+            L.lit[:] = False
+            G = self._tape_geom(t, x, y, w, h)
+            L.frame(x, y, w, h)
+            if t == 1:
+                for cx in (G["lx"], G["rx"]):
+                    self._circle(cx, G["cy"], G["r"])
+                    self._circle(cx, G["cy"], G["r"] - 2)
+                    self._circle(cx, G["cy"], 4)
+                self._circle(G["g1"], G["hy"], 3)
+                self._circle(G["g2"], G["hy"], 3)
+                for hx in G["heads"]:
+                    L.fill(hx - 4, G["hy"] - 2, 9, 5)            # erase, record, play heads
+            else:
+                sx, sy, sw, sh = G["shell"]
+                L.frame(sx, sy, sw, sh)
+                L.frame(sx + 2, sy + 2, sw - 4, sh - 4)
+                L.frame(sx + 10, sy + 5, sw - 20, 10)            # label
+                L.text(sx + 15, sy + 7, "C-90  SIDE A" if t == 2 else "C-60  OLD MIX")
+                L.frame(*G["win"])
+                L.frame(sx + sw // 2 - 10, sy + sh - 5, 20, 5)  # head opening
+                for k in (sx + 8, sx + sw - 13):
+                    L.frame(k, sy + sh - 10, 5, 5)               # screw holes
+                for cx in (G["lx"], G["rx"]):
+                    self._circle(cx, G["cy"], 4)
+                if t == 3:
+                    sc = np.random.default_rng(7)               # scratches on the worn shell: always the same ones
+                    for _ in range(14):
+                        xx, yy = int(sc.integers(sx + 3, sx + sw - 4)), int(sc.integers(sy + 3, sy + sh - 4))
+                        L.lit[yy, xx] = not L.lit[yy, xx]
+            vx, vy, vw, vh = G["vu"]
+            L.frame(vx, vy, vw, vh)
+            L.text(vx + 4, vy + 3, "VU")
+            cxv, cyv, rv = vx + vw // 2, vy + vh - 7, 34
+            seg = []
+            for k in range(11):
+                a = math.radians(-155 + k * 13)
+                r0 = rv - (6 if k >= 8 else 3)
+                seg.append((cxv + r0 * math.cos(a), cyv + r0 * math.sin(a), cxv + rv * math.cos(a), cyv + rv * math.sin(a)))
+            self._segs(seg, 8)
+            arc = np.radians(np.arange(-155, -24, 2))
+            L.lit[np.rint(cyv + rv * np.sin(arc)).astype(int), np.rint(cxv + rv * np.cos(arc)).astype(int)] = True
+            L.text(vx + 3, vy + vh - 9, "-20")
+            L.rtext(vx + vw - 3, vy + vh - 9, "+3")
+            L.fill(cxv - 2, cyv - 1, 5, 2)
+            cache[key] = L.lit.copy()
+            L.lit[:] = keep
+        self.lcd.lit |= cache[key]
+
+    def draw_tape_graph(self, x, y, w, h):
+        L = self.lcd
+        p = self.p
+        t = int(p["tp_type"])
+        if not t:
+            self.off_box(x, y, w, h, "TAPE")
+            return
+        es = self.engine.s
+        now = time.monotonic()
+        dt = clamp(now - getattr(self, "_tp_t", now), 0.0, 0.2)
+        self._tp_t = now
+        running = bool(p["on"])
+        sp = float(p["tp_speed"])
+        rate = [0, 2.6, 1.6, 1.4][t] * sp                # reel turns per second: the type's speed times Speed
+        if running:
+            spd = 1.0 + (float(es.get("tp_spd_now", 1.0)) - 1.0) * 15.0      # the wow, made easy to see
+            self._tp_ph = getattr(self, "_tp_ph", 0.0) + dt * rate * spd * 2 * math.pi
+            self._tp_run = getattr(self, "_tp_run", 0.0) + dt * sp
+        ph = getattr(self, "_tp_ph", 0.0)
+        fill = (getattr(self, "_tp_run", 0.0) % 240.0) / 240.0   # the tape winds over in 4 minutes, then a new one
+        flut = clamp(abs(float(es.get("tp_fl", 0.0))), 0.0, 1.5)
+        self._tape_static(t, x, y, w, h)
+        G = self._tape_geom(t, x, y, w, h)
+        ips = (15.0 if t == 1 else 1.875) * sp
+        L.text(x + 4, y + 3, f"{TAPE_TYPES[t].upper() if t < 3 else 'WORN CASSETTE'} {ips:.2g} IPS")
+        seg = []
+        if t == 1:
+            cy, r, lx, rx, hy = G["cy"], G["r"], G["lx"], G["rx"], G["hy"]
+            rl, rr = int(6 + (1 - fill) * 14), int(6 + fill * 14)
+            for cx, rp in ((lx, rl), (rx, rr)):
+                self._disc(cx, cy, 5, rp)
+                for k in range(3):
+                    a = ph + k * 2 * math.pi / 3
+                    ca, sa = math.cos(a), math.sin(a)
+                    seg.append((cx + (rp + 1) * ca, cy + (rp + 1) * sa, cx + (r - 2) * ca, cy + (r - 2) * sa))
+                    seg.append((cx + 4 * ca, cy + 4 * sa, cx + 6 * ca, cy + 6 * sa))
+            seg.append((lx - rl, cy, G["g1"] - 3, hy))
+            seg.append((rx + rr, cy, G["g2"] + 3, hy))
+            xs = np.arange(G["g1"], G["g2"] + 1)
+            self.curve(G["g1"], hy - 4 + 0.9 * flut * np.sin(xs * 1.1 + ph * 9))
+        else:
+            sx, sy, sw, sh = G["shell"]
+            cy, lx, rx, ty = G["cy"], G["lx"], G["rx"], G["ty"]
+            rl, rr = int(6 + (1 - fill) * 5), int(6 + fill * 5)
+            for cx, rp in ((lx, rl), (rx, rr)):
+                self._disc(cx, cy, 5, rp)
+                for k in range(6):
+                    a = ph * (1.8 if t == 2 else 1.5) + k * math.pi / 3
+                    seg.append((cx + 2 * math.cos(a), cy + 2 * math.sin(a), cx + 4 * math.cos(a), cy + 4 * math.sin(a)))
+            seg.append((lx, cy + rl, sx + 18, ty))
+            seg.append((rx, cy + rr, sx + sw - 18, ty))
+            xs = np.arange(sx + 18, sx + sw - 18)
+            self.curve(sx + 18, ty + flut * (0.7 if t == 2 else 1.3) * np.sin(xs * 1.1 + ph * 9))
+        # VU needle
+        vx, vy, vw, vh = G["vu"]
+        vu = clamp(float(es.get("tp_vu", 0.0)), 0.0, 1.0) if running else 0.0
+        cxv, cyv, rv = vx + vw // 2, vy + vh - 7, 34
+        na = math.radians(-155 + vu * 130)
+        seg.append((cxv, cyv, cxv + (rv - 2) * math.cos(na), cyv + (rv - 2) * math.sin(na)))
+        self._segs(seg)
+        L.rtext(vx + vw - 4, vy + 3, "SAT" if vu > 0.87 else f"DRIVE {p['tp_drive'] * 100:.0f}%")
+        # hiss: dots along the tape, dropouts: a gap and "DROP"
+        hiss = p["tp_hiss"]
+        if hiss > 0 and running:
+            k = int(hiss * 40)
+            rng = np.random.default_rng()
+            L.lit[rng.integers(y + h - 22, y + h - 3, k), rng.integers(x + 8, x + 156, k)] = True
+        if running and float(es.get("tp_drop_now", 0.0)) > 0.08:
+            L.erase(x + 68, y + h - 11, 20, 9)
+            L.text(x + 70, y + h - 10, "DROP")
 
     def draw_flt(self):
         self.fx_page(self.draw_flt_graph)
@@ -3775,8 +4000,8 @@ class App:
         # 1.9.0: seven blocks, so the CHAIN list has one more row: the graph is one text line shorter
         self.draw_meters(18)
         x, y, w, h = self.BOX
-        self.draw_chain_graph(x, y, w, h - 11)
-        self.draw_sections(89)
+        self.draw_chain_graph(x, y, w, h - 22)              # 1.10.0: eight blocks, one more CHAIN row
+        self.draw_sections(78)
         self.footer()
 
 
@@ -3841,7 +4066,7 @@ class App:
         L.bar(x + w - 26, ey - 2, 26, 11)                    # 1.9.0: the SET tab has two pages
         L.text(x + w - 24, ey, "2/2", inv=True)
         s = self.engine.s
-        rows = [("VERSION", f"{VERSION} {BETA or 'SARTA'}"), ("DSP", "NATIVE C"), ("BLOCK", f"{BLOCK} FR"),
+        rows = [("VERSION", f"{VERSION} {BETA.replace('BETA ', 'B') if BETA else 'SARTA'}"),   # 1.10: room for "1.10.0 B1" ("DSP", "NATIVE C"), ("BLOCK", f"{BLOCK} FR"),
                 ("REALTIME", "YES" if s["rt"] else "NO") if self.engine.threaded else ("OUTPUT", "SDL"),
                 ("MIDI", ", ".join(self.midi.devices) or "NONE"),
                 ("CLOCK", f"{self.midi.clock_bpm:.1f} BPM" if self.midi.clock_running() else "-")]
@@ -4133,7 +4358,7 @@ class App:
     def draw(self):
         self.lcd.clear()
         self.draw_header()
-        {"PLAY": self.draw_play, "FX": self.draw_chain, "CMP": self.draw_cmp, "AMP": self.draw_amp, "EQ": self.draw_eq, "FLT": self.draw_flt, "MOD": self.draw_mod, "DLY": self.draw_dly,
+        {"PLAY": self.draw_play, "FX": self.draw_chain, "CMP": self.draw_cmp, "AMP": self.draw_amp, "EQ": self.draw_eq, "FLT": self.draw_flt, "TAPE": self.draw_tape, "MOD": self.draw_mod, "DLY": self.draw_dly,
          "REV": self.draw_rev, "I/O": self.draw_io, "SET": self.draw_set}[PAGES[self.page]]()
         if self.dialog is not None:
             self.draw_dialog()
