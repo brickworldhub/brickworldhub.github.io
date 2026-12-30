@@ -19,8 +19,8 @@ This is the usual order. Since 1.7.0 you can put the blocks in any order (FX pag
 as if the whole sound went onto tape.
 
 The tabs in the top bar: play sign (PLAY), FX, CMP, AMP, EQ, FLT, MOD, DLY, REV, TAPE, SET. SET has two pages: 1/2 is
-the input and output (it was the I/O tab before 1.9.0), 2/2 the presets, MIDI and display. Press R1 again on SET
-to go from 1/2 to 2/2.
+the input and output (it was the I/O tab before 1.9.0), 2/2 the presets, MIDI, display and Quit. Press R1 again on
+SET to go from 1/2 to 2/2. SET 2/2 > Quit closes the app: press A, then A again (1.10.1).
 
 Every section has a Type. Off means it does nothing and costs no CPU.
 
@@ -109,7 +109,8 @@ vibrato with Wow, a warble with Flutter, a dull old cassette with Age and Dropou
 
 | Setting | What it does |
 |---|---|
-| Speed | tape speed, x0.25 to x2 of the machine's own (Studio 15 ips, Cassette 1 7/8 ips), and the pitch goes with it, like playing a tape faster or slower: x2 = an octave up, x0.5 = an octave down, x0.25 = two octaves down (the row shows the semitones). A change slides over about 80 ms, like a motor. Faster also means more top end, less hiss and faster wow and flutter; slower is darker, with more hiss and a slow, lazy wow. At x1 the pitch shifter is out of the way |
+| Speed | tape speed, x0.25 to x2 of the machine's own (Studio 15 ips, Cassette 1 7/8 ips), and the pitch goes with it, like playing a tape faster or slower: x2 = an octave up, x0.5 = an octave down, x0.25 = two octaves down (the row shows the semitones). Left / right moves one semitone, so it
+always comes back to exactly x1.00; hold Y for steps of 10 cents (1.10.1). A MIDI knob still moves it smoothly. A change slides over about 80 ms, like a motor. Faster also means more top end, less hiss and faster wow and flutter; slower is darker, with more hiss and a slow, lazy wow. At x1 the pitch shifter is out of the way |
 | Drive | how hot it goes onto the tape. Quiet sounds stay clean, loud ones round off and get squeezed. A sound at -12 dB keeps its level |
 | Wow | slow speed changes, so the pitch goes up and down slowly. At 100% about half a semitone (more on Worn, with its drift) |
 | Flutter | fast speed changes: a warble |
@@ -129,7 +130,8 @@ tape that only colours your playing.
 
 Changing a type, turning a section on or off, changing the cabinet, the delay mode or the routing: the section fades
 out, changes over while silent and fades back in (COMP, AMP and EQ 20 ms, MOD 25 ms, routing 30 ms, chain order
-15 ms). Turning DELAY or REVERB off only closes its input: the echoes and the tail ring out on their own (TAIL on the
+10 ms each way). When you move a block in the chain, the sound going into each block that gets a new input fades
+too, so no echo or reverb line gets a jump in it, and a block that is off can move with no fade at all (1.10.1). Turning DELAY or REVERB off only closes its input: the echoes and the tail ring out on their own (TAIL on the
 FX page) and the dry sound is back at full level at once. Turn it on again during the tail and it carries on.
 
 Since 1.8.0 a new DELAY or REVERB type (or delay mode) starts at once, while the old one's echoes and tail ring out
@@ -211,7 +213,7 @@ instrument. The moves never change your preset: when you let go, everything glid
 | L1 / R1 | page (R1 on SET 1/2 goes on to 2/2) |
 | L2 / R2 | preset |
 | START | save the preset to a user slot (16-127) |
-| SELECT + START | quit |
+| SELECT + START | quit (or SET 2/2 > Quit, A twice) |
 | volume buttons | output volume |
 
 Keyboard (desktop test): arrows, Z/Enter = A, X/Esc = B, Space = bypass, F = freeze, T = tap, [ ] = page, , . = preset,

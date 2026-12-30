@@ -216,6 +216,7 @@ typedef struct {
     XF xf_cmp, xf_amp, xf_mod, xf_route, xf_eq, xf_flt, xf_tape;
     Biquad eq[6];                          /* 1.7.0: low cut, low shelf, two peaks, high shelf, high cut */
     int ord_cur; float ord_pos;            /* 1.7.0: chain order now playing, and its fade */
+    int ord_prev;                          /* 1.10.1: the order before it (for the fade back in) */
     Spill sp_dly[2], sp_rev[2];
     float XG[MAXBLOCK], XI[MAXBLOCK], TL[MAXBLOCK], TR[MAXBLOCK];
     /* reverb: two instances (1.8.0), RI = the one the code below works on */
@@ -1847,7 +1848,7 @@ API Eng *eng_create(int sr, int block) {
     pthread_mutex_init(&g->nx_lock, NULL);
     pthread_mutex_init(&g->ir_lock, NULL);
     ir_init(g);
-    g->ord_cur = -1;
+    g->ord_cur = -1; g->ord_prev = -1;
     for (int k = 0; k < 6; k++) g->eq[k].key[0] = -1;
     return g;
 }
@@ -2166,6 +2167,30 @@ static void order_decode(int code, int *ord) {
     if (code <= 0 || seen != (1 << NBLOCK) - 1) memcpy(ord, def, sizeof(def));
 }
 
+/* 1.10.1: the full chain from an order key (6 blocks, then FILTER and TAPE put in their places) */
+static void order_full(int key, int *ord) {
+    int ord6[NBLOCK], ord7[NBLOCK + 1];
+    order_decode(key / 9 / 8, ord6);
+    for (int k = 0, j = 0; k <= NBLOCK; k++) ord7[k] = k == (key / 9) % 8 ? B_FLT : ord6[j++];
+    for (int k = 0, j = 0; k <= NBLOCK + 1; k++) ord[k] = k == key % 9 ? B_TAPE : ord7[j++];
+}
+
+/* 1.10.1: for each block, what plays before it: only the blocks that are on count, and delay + reverb
+ * are one unit when they run side by side. Two orders with the same value for a block feed it the same. */
+static long long order_sigs(int key, const int *act, int side, long long *sig) {
+    int ord[NBLOCK + 2]; order_full(key, ord);
+    long long v = 0; int space = -1;
+    for (int oi = 0; oi <= NBLOCK + 1; oi++) {
+        int b = ord[oi], sp = side && (b == B_DLY || b == B_REV);
+        if (sp && space >= 0) { sig[b] = sig[space]; continue; }
+        sig[b] = v;
+        int on = sp ? (act[B_DLY] || act[B_REV]) : act[b];
+        if (sp) space = b;
+        if (on) v = v * 10 + (sp ? B_DLY : b) + 1;
+    }
+    return v;
+}
+
 /* 1.8.1: settings that are a choice (types, modes, order, files) change at once (their blocks crossfade);
  * every other setting glides to its new value (time constant 7 ms: about 20 ms to get there) */
 static int param_is_choice(int k) {
@@ -2300,33 +2325,55 @@ static void fx_core(Eng *g, float *L, float *R, int n) {
         int k_dly = (int)p[P_DLY_TYPE], k_rev = (int)p[P_REV_TYPE];
         if (k_dly) k_dly = k_dly * 8 + (k_dly == DLY_DUAL ? 0 : (int)clampf(p[P_DLY_MODE], 0, 2));
         int k_eq = p[P_EQ_TYPE] > 0.5f ? 1 : 0;
-        /* chain order (1.7.0): a change fades the whole chain to the dry sound and back (15 ms each way) */
+        /* chain order (1.7.0): a change fades the chain to the dry sound and back.
+         * 1.10.1: 10 ms each way; the fade is also put at the input of every block that is on and now gets a
+         * different signal, so when the order changes over no block (no delay, reverb, chorus or tape line) gets
+         * a jump at its input: no click then, and none later when an echo plays back that moment. A new order that
+         * changes nothing for the blocks that are on (a block that is off moved) is taken at once, with no fade. */
         int fpos = (int)clampf(p[P_FLT_POS], 0, NBLOCK);
         int tpos = (int)clampf(p[P_TP_POS], 0, NBLOCK + 1);
         int ord_t = ((int)clampf(p[P_ORDER], 0, 46655) * 8 + fpos) * 9 + tpos;   /* 1.9.0 FILTER and 1.10.0 TAPE positions */
         if (g->ord_cur < 0) { g->ord_cur = ord_t; g->ord_pos = 1; }
+        int k_flt = (int)p[P_FLT_TYPE] == FLT_ENV ? 1 : 0;
+        int k_tape = (int)clampf(p[P_TP_TYPE], 0, 3);
+        int act[NBLOCK + 2];                       /* 1.10.1: blocks that are on (or still fading out) */
+        act[B_CMP] = k_cmp || g->xf_cmp.cur; act[B_EQ] = k_eq || g->xf_eq.cur; act[B_AMP] = k_amp || g->xf_amp.cur;
+        act[B_MOD] = k_mod || g->xf_mod.cur; act[B_FLT] = k_flt || g->xf_flt.cur; act[B_TAPE] = k_tape || g->xf_tape.cur;
+        act[B_DLY] = k_dly || g->sp_dly[0].xf.cur || g->sp_dly[1].xf.cur;
+        act[B_REV] = k_rev || g->sp_rev[0].xf.cur || g->sp_rev[1].xf.cur;
+        int side = g->xf_route.cur > 1 || (int)p[P_ROUTING] != ROUTING_SERIAL;
+        long long sg_cur[NBLOCK + 2], sg_oth[NBLOCK + 2];
+        if (side) { int a = act[B_DLY] || act[B_REV]; act[B_DLY] = act[B_REV] = a; }
+        int fz[NBLOCK + 2] = {0};                  /* blocks whose input fades: only blocks that are on and fed differently */
+        int fany = 0;
+        if (g->ord_cur != ord_t) {                 /* a new order that feeds every block the same: take it at once */
+            fany = order_sigs(g->ord_cur, act, side, sg_cur) != order_sigs(ord_t, act, side, sg_oth);
+            for (int b = 0; b < NBLOCK + 2; b++) fany |= act[b] && sg_cur[b] != sg_oth[b];
+            if (!fany) { if (g->ord_pos >= 1) g->ord_prev = ord_t; g->ord_cur = ord_t; }
+        }
         float og[MAXBLOCK], CL[MAXBLOCK], CR[MAXBLOCK];
         {
-            float pos = g->ord_pos, st = xf_step(g, 15.0f);
+            /* 1.10.1: the order changes over only at the start of a buffer that the fade has fully closed
+             * (it used to change in the buffer where the fade reached zero, part of which was still open: a click) */
+            if (g->ord_cur != ord_t && g->ord_pos <= 0) { g->ord_prev = g->ord_cur; g->ord_cur = ord_t; }
+            float pos = g->ord_pos, st = xf_step(g, 10.0f);          /* 1.10.1: 10 ms each way (was 15) */
             for (int i = 0; i < n; i++) {
                 if (g->ord_cur != ord_t) { pos -= st; if (pos < 0) pos = 0; } else { pos += st; if (pos > 1) pos = 1; }
                 og[i] = scurve(pos);
             }
             g->ord_pos = pos;
-            if (g->ord_cur != ord_t && pos <= 0) {
-                /* the TAPE line (and with Speed off x1, the pitch shifter too) still holds the old order: wait for it */
-                g->tp_gate_n = (int)((TAPE_BASE_MS + 2.0f) * 0.001f * sr) + (g->tp_pw > 0 ? 2400 : 0); g->tp_gate = 0;
-                g->ord_cur = ord_t;
-            }
         }
         int ordc = !(og[0] >= 1.0f && og[n - 1] >= 1.0f);
+        if (ordc) {
+            int oth = g->ord_cur != ord_t ? ord_t : g->ord_prev;
+            if (oth < 0) oth = g->ord_cur;
+            fany = order_sigs(g->ord_cur, act, side, sg_cur) != order_sigs(oth, act, side, sg_oth);
+            for (int b = 0; b < NBLOCK + 2; b++) { fz[b] = act[b] && sg_cur[b] != sg_oth[b]; fany |= fz[b]; }
+            if (!fany) ordc = 0;
+        }
         if (ordc) { memcpy(CL, L, n * 4); memcpy(CR, R, n * 4); }
-        int ord6[NBLOCK], ord7[NBLOCK + 1], ord[NBLOCK + 2];
-        order_decode(g->ord_cur / 9 / 8, ord6);
-        for (int k = 0, j = 0; k <= NBLOCK; k++) ord7[k] = k == (g->ord_cur / 9) % 8 ? B_FLT : ord6[j++];
-        for (int k = 0, j = 0; k <= NBLOCK + 1; k++) ord[k] = k == g->ord_cur % 9 ? B_TAPE : ord7[j++];
-        int k_flt = (int)p[P_FLT_TYPE] == FLT_ENV ? 1 : 0;
-        int k_tape = (int)clampf(p[P_TP_TYPE], 0, 3);
+        int ord[NBLOCK + 2];
+        order_full(g->ord_cur, ord);
         /* routing change: delay + reverb fade out, the routing changes over, they fade back in */
         int rt = (int)p[P_ROUTING];
         int route_t = rt == ROUTING_PARALLEL ? 2 : rt == ROUTING_SPLIT_LR ? 3 : 1;
@@ -2348,6 +2395,8 @@ static void fx_core(Eng *g, float *L, float *R, int n) {
         int space_done = 0;
         for (int oi = 0; oi <= NBLOCK + 1; oi++) {
           int b = ord[oi];
+          if (ordc && fz[b] && !(space_done && (b == B_DLY || b == B_REV)))   /* 1.10.1: the block's input fades */
+              for (int i = 0; i < n; i++) { L[i] *= og[i]; R[i] *= og[i]; }
           if (b == B_TAPE) {                                /* 1.10.0: TAPE, on / off and type changes fade over 20 ms */
             int run = g->xf_tape.cur;
             xf_run(&g->xf_tape, k_tape, n, xf_step(g, 20.0f), g->XG);

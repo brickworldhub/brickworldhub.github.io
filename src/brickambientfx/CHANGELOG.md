@@ -1,5 +1,13 @@
 # BrickAmbientFX (Sarta Edition) - changes
 
+## 1.10.1 - 2026-12-30
+- Moving blocks in the chain no longer clicks. Each block that gets a new input fades in and out (10 ms each way),
+  so no echo, reverb or tape line gets a jump in it, and no click comes back later in the echoes. Moving a block
+  that is off changes nothing you can hear, so there is no fade at all.
+- TAPE Speed moves one semitone at a time, so it always comes back to exactly x1.00. Hold Y for steps of 10 cents.
+  A MIDI knob still moves it smoothly.
+- SET 2/2 has a Quit row: press A, then A again. SELECT + START still works.
+
 ## 1.10.0 - 2026-12-30
 ### New: TAPE block (TAPE tab)
 - What a tape machine does to a sound, made to be played with as an effect too. Types Studio (open reel),
