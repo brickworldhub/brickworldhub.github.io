@@ -57,7 +57,7 @@ import pygame
 
 APP_NAME = "BRICKAMBIENTFX"
 EDITION = "SARTA EDITION"
-VERSION = "1.10.0"
+VERSION = "1.10.1"
 BETA = ""                         # e.g. "BETA 1" for a test version, "" for a final release
 SR = 48000
 BLOCK = 128                     # native processing block: 2.7 ms
@@ -226,7 +226,21 @@ P_TP_DROP = Param("tp_drop", "Dropouts", "lin", 0, 1, 0.02)
 P_TP_MIX = Param("tp_mix", "Mix", "lin", 0, 1, 0.02)
 def f_speed(v):
     st = 12 * math.log2(max(v, 1e-6))
-    return f"x{v:.2f}" if abs(st) < 0.05 else f"x{v:.2f} {st:+.0f} ST"
+    if abs(st) < 0.05:
+        return f"x{v:.2f}"
+    return f"x{v:.2f} {st:+.0f} ST" if abs(st - round(st)) < 0.05 else f"x{v:.2f} {st:+.1f} ST"
+
+
+def speed_step(v, direction, fine):
+    """1.10.1: TAPE Speed moves in whole semitones (with Y held: 10 cents), so x1.00 is always reached"""
+    q = 0.1 if fine else 1.0
+    k = 12 * math.log2(max(v, 1e-6)) / q
+    if abs(k - round(k)) < 1e-3:
+        k = round(k) + direction
+    else:
+        k = math.floor(k) + 1 if direction > 0 else math.ceil(k) - 1
+    st = clamp(k * q, -24.0, 12.0)
+    return 1.0 if abs(st) < 1e-6 else 2 ** (st / 12)
 
 
 P_TP_SPEED = Param("tp_speed", "Speed", "exp", 0.25, 2.0, 0.04, f_speed)   # 1.10.0 beta 2; beta 3: the pitch follows
@@ -444,6 +458,7 @@ P_CLEAR = Param("clear", "Clear slot", "action", scope="ui")
 P_CLOCK = Param("clock", "MIDI clock", "enum", opts=["Ignore", "Follow"], scope="ui")
 P_CCMAP = Param("ccmap", "CC map", "action", scope="ui")
 P_CCRESET = Param("ccreset", "Clear map", "action", scope="ui")
+P_QUIT = Param("quit", "Quit", "action", scope="ui")           # 1.10.1: every BrickWorld app quits from SET
 
 # What a MIDI CC can move. "on" switches the effect, "tap" is a tap-tempo footswitch, "freeze" holds the tails.
 CC_TARGETS = {p.key: p for p in COMP_PARAMS + AMP_PARAMS + EQ_PARAMS + FLT_PARAMS + TAPE_PARAMS + MOD_PARAMS + DELAY_PARAMS + REVERB_PARAMS + GLOBAL_PARAMS}
@@ -2813,7 +2828,8 @@ class App:
             return [[], []]
         if name == "I/O":
             return [[("INPUT", [P_SOURCE, P_USBIN, P_ROUTE, P_INGAIN]), ("OUTPUT", [P_LEVEL, P_TRAILS, P_LATENCY])], []]
-        return [[("PRESET", [P_PRESET, P_SAVE, P_CLEAR]), ("MIDI", [P_CLOCK, P_CCMAP, P_CCRESET]), ("DISPLAY", [P_DISPLAY])], []]
+        return [[("PRESET", [P_PRESET, P_SAVE, P_CLEAR]), ("MIDI", [P_CLOCK, P_CCMAP, P_CCRESET]), ("DISPLAY", [P_DISPLAY])],
+                [(64, []), ("APP", [P_QUIT])]]
 
     def page_params(self):
         return [p for col in self.page_layout() for _, ps in col for p in ps]
@@ -2963,7 +2979,10 @@ class App:
                 lo, hi = GL_RATE_LO, GL_RATE_HI     # glitch slices: 25 ms .. 1364 ms (the whole range moves)
                 v = clamp(v, lo, hi)
                 direction = -direction              # the row shows ms: right = longer slice (lower rate)
-            v = clamp(v * (1 + p.step) ** (direction * (0.15 if fine else 1)), lo, hi)
+            if p.key == "tp_speed":
+                v = speed_step(v, direction, fine)
+            else:
+                v = clamp(v * (1 + p.step) ** (direction * (0.15 if fine else 1)), lo, hi)
         else:
             step = p.step * (0.1 if fine and p.step < 1 else 1)
             v = round(clamp(v + direction * step, p.lo, p.hi), 6)
@@ -2994,6 +3013,12 @@ class App:
             self.ui["ccmap"] = {}
             self.save_settings()
             self.show_toast("CC map cleared")
+        elif key == "quit":                     # 1.10.1: A twice (within 3 s) quits, like SELECT + START
+            if time.time() < getattr(self, "quit_armed", 0):
+                self.running = False
+            else:
+                self.quit_armed = time.time() + 3
+                self.show_toast("PRESS A AGAIN TO QUIT", 3)
 
     def show_model_info(self):
         n = len(model_files())
@@ -3187,6 +3212,8 @@ class App:
             return
         self.dirty = True
         fine = "y" in self.held
+        if btn != "a":
+            self.quit_armed = 0                 # QUIT asks again after any other button
         if btn == "select":
             return
         if "select" in self.held:
@@ -3377,6 +3404,9 @@ class App:
         for c, col in enumerate(self.page_layout()):
             x, y = 2 + c * (col_w + 6), y0
             for title, params in col:
+                if isinstance(title, int):                       # 1.10.1: a gap, to start lower (SET: QUIT under ENGINE)
+                    y = y0 + title
+                    continue
                 L.text(x, y, title)
                 tw = L.width(title)
                 L.hline(x + tw + 2, y + 6, col_w - tw - 2, dotted=True)

@@ -14,7 +14,7 @@ arrows; X there opens the tuner.
 Tap SELECT to freeze delay and reverb. Hold SELECT for the controls.
 START saves the preset you play to one of your slots (16-127), with a name.
 Presets 0-15 are the factory presets and always stay as they are.
-SELECT + START closes the app.
+SELECT + START closes the app (or SET 2/2 > Quit: press A twice).
 If something goes wrong, brickambientfx/log.txt says why.
 
 New in 1.4: neural amp models. Copy .nam files (for example from tone3000.com)
