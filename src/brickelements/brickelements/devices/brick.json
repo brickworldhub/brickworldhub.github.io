@@ -1,0 +1,25 @@
+{
+ "name": "TrimUI Brick",
+ "joystick_names": [
+  "TRIMUI Brick"
+ ],
+ "screen": [
+  1024,
+  768
+ ],
+ "raw_joystick": true,
+ "swap_ab": false,
+ "joy_buttons": {
+  "5": "a",
+  "4": "b",
+  "7": "y",
+  "6": "x",
+  "8": "l1",
+  "9": "r1",
+  "10": "l2",
+  "11": "r2",
+  "12": "select",
+  "13": "start"
+ },
+ "notes": "Device tree model on the Brick is 'sun50iw10' (log 2026-11-28); joystick 'TRIMUI Brick Controller'."
+}
