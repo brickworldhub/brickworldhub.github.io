@@ -1,4 +1,4 @@
-# BrickAmbientFX v1.9.1 - Sarta Edition
+# BrickAmbientFX v1.10.0 - Sarta Edition
 
 An ambient stereo multi-effect for the TrimUI Brick and the Anbernic RG40XXV (KNULLI). It is built on BrickFX 0.2.2 and takes its idea
 from the Zoom Neurig: compressor, amp and cabinet, modulation, delay and reverb, serial or split routing, stereo out
@@ -10,14 +10,15 @@ Same screen, same buttons and same audio engine (USB input, drift resampler, low
 
 ## The chain
 
-    FILTER > COMP > AMP + CAB > EQ > MOD > DELAY > REVERB            Routing: Serial
-    FILTER > COMP > AMP + CAB > EQ > MOD -+-> DELAY  -+-> out         Routing: Split
+    FILTER > COMP > AMP + CAB > EQ > MOD > DELAY > REVERB > TAPE             Routing: Serial
+    FILTER > COMP > AMP + CAB > EQ > MOD -+-> DELAY  -+-> TAPE > out          Routing: Split
                                           +-> REVERB -+
 
 This is the usual order. Since 1.7.0 you can put the blocks in any order (FX page > Order, see below). The FILTER
-(1.9.0) is first by default, so it hears your playing before the compressor evens it out.
+(1.9.0) is first by default, so it hears your playing before the compressor evens it out. The TAPE (1.10.0) is last,
+as if the whole sound went onto tape.
 
-The tabs in the top bar: play sign (PLAY), FX, CMP, AMP, EQ, FLT, MOD, DLY, REV, SET. SET has two pages: 1/2 is
+The tabs in the top bar: play sign (PLAY), FX, CMP, AMP, EQ, FLT, MOD, DLY, REV, TAPE, SET. SET has two pages: 1/2 is
 the input and output (it was the I/O tab before 1.9.0), 2/2 the presets, MIDI and display. Press R1 again on SET
 to go from 1/2 to 2/2.
 
@@ -32,6 +33,7 @@ Every section has a Type. Off means it does nothing and costs no CPU.
 | MOD | Chorus, Ensemble, Flanger, Phaser, Tremolo, Auto-pan, Vibrato, Glitch | Rate or Sync (note value at the tempo), Depth, Color, Mix; Glitch also Events and Trigger |
 | DELAY | Digital, Tape, Analog, Dual, Reverse, Shimmer | Time or Sync, Feedback, Mix, Mode (Stereo, Ping-pong, Mono), Width, Hi cut, Lo cut, Mod depth and rate (A on Mod rate: sync to the tempo), Color. Up to 4 s |
 | REVERB | Room, Plate, Hall, Cloud, Shimmer, Bloom | Decay, Pre-delay, Mix, Damping, Lo cut, Mod, Color. Shimmer: Interval |
+| TAPE | Studio, Cassette, Worn | Speed, Drive, Wow, Flutter, Age, Hiss, Dropouts, Mix (see below) |
 
 **Color** changes with the type:
 
@@ -94,6 +96,35 @@ The FLT page shows the filter curve where it is now, how open it is, and the inp
 mark (T). It sits first in the chain, so it reacts to how you play. Move it (FX page > Order) after the AMP for a
 filter on the distorted sound, or after the DELAY for echoes that get darker as they fade.
 
+## TAPE (TAPE tab, new in 1.10.0)
+
+What a tape machine does to a sound, and you can push it far, so it works as an effect too (a slow, wobbly
+vibrato with Wow, a warble with Flutter, a dull old cassette with Age and Dropouts). It is off by default.
+
+| Type | What it is |
+|---|---|
+| Studio | open reel, fast tape: clean and warm, a little wow |
+| Cassette | more wow and flutter, softer top end, more hiss |
+| Worn | a tired old cassette: the speed drifts, the top end is gone, dropouts come more often |
+
+| Setting | What it does |
+|---|---|
+| Speed | tape speed, x0.25 to x2 of the machine's own (Studio 15 ips, Cassette 1 7/8 ips), and the pitch goes with it, like playing a tape faster or slower: x2 = an octave up, x0.5 = an octave down, x0.25 = two octaves down (the row shows the semitones). A change slides over about 80 ms, like a motor. Faster also means more top end, less hiss and faster wow and flutter; slower is darker, with more hiss and a slow, lazy wow. At x1 the pitch shifter is out of the way |
+| Drive | how hot it goes onto the tape. Quiet sounds stay clean, loud ones round off and get squeezed. A sound at -12 dB keeps its level |
+| Wow | slow speed changes, so the pitch goes up and down slowly. At 100% about half a semitone (more on Worn, with its drift) |
+| Flutter | fast speed changes: a warble |
+| Age | an older tape: less top end, more drift, more head bump, more dropouts |
+| Hiss | tape noise; 0 = none |
+| Dropouts | now and then the level dips and goes dull for a moment |
+| Mix | tape and dry sound. Below 100% the two play together, and as the tape is a little behind (10 ms) it sounds like a chorus |
+
+The page shows the machine: open reels for Studio, a cassette for Cassette and Worn, with the speed at the top. The
+reels turn with the speed of the tape (Speed and wow included), the tape shakes with the flutter, "DROP" shows a dropout, the dots are the hiss, and the VU
+meter shows how hot it goes onto the tape (SAT = saturating).
+
+Tip: move the TAPE (FX > Order) before the DELAY and the echoes go through the tape too, or first in the chain for a
+tape that only colours your playing.
+
 ## Switching without clicks
 
 Changing a type, turning a section on or off, changing the cabinet, the delay mode or the routing: the section fades
@@ -152,7 +183,7 @@ instrument. The moves never change your preset: when you let go, everything glid
 
 - **Order** (1.7.0): A opens the chain. Left / right moves along it, A picks a block up, left / right carries it,
   A puts it down. Y goes back to the usual order, B done. The row shows the order as letters (F filter, C comp,
-  A amp, E EQ, M mod, D delay, R reverb). Some ideas: MOD after REVERB (a chorus on the whole tail), EQ first (shape the sound
+  A amp, E EQ, M mod, D delay, R reverb, T tape). Some ideas: MOD after REVERB (a chorus on the whole tail), EQ first (shape the sound
   before the amp), REVERB before DELAY (echoes of a reverb). In Split, delay and reverb play side by side where the
   first of them is.
 - **Routing**: Serial (delay into reverb), Split (delay and reverb side by side, both fed by the same signal) or

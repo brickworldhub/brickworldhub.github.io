@@ -34,6 +34,7 @@
 #define DSIZE (1 << 18)            /* delay line: 262144 frames (5.4 s at 48 kHz) */
 #define DMASK (DSIZE - 1)
 #define CSIZE 4096                 /* chorus / flanger / vibrato line: 85 ms */
+#define TSIZE 4096                 /* 1.10.0: TAPE line, 85 ms (it reads 10 ms behind, +/- the wow) */
 #define CMASK (CSIZE - 1)
 #define GSIZE (1 << 17)            /* glitch buffer: 2.7 s */
 #define GMASK (GSIZE - 1)
@@ -65,12 +66,16 @@ enum { P_ON, P_INGAIN, P_OUTGAIN, P_ROUTE, P_TRAILS, P_FREEZE, P_ROUTING, P_BALA
        P_EF_THR, P_EF_ATK, P_EF_REL, P_EF_FLOOR, P_EF_MODE,   /* 1.9.0: FILTER block (envelope filter) */
        P_FLT_TYPE, P_EF_RANGE, P_EF_RES, P_EF_MIX,
        P_FLT_POS,                 /* 1.9.0: where the FILTER sits in the chain: before block n of the order (0 = first) */
+       P_TP_TYPE, P_TP_DRIVE, P_TP_WOW, P_TP_FLUT, P_TP_AGE, P_TP_HISS, P_TP_DROP, P_TP_MIX,   /* 1.10.0: TAPE block */
+       P_TP_POS,                  /* 1.10.0: where the TAPE sits in the chain of seven (FILTER included); 7 = last */
+       P_TP_SPEED,                /* 1.10.0 beta 2: tape speed, x0.25 .. x2 of the machine's own */
        P_COUNT };
 enum { FLT_OFF, FLT_ENV };
+enum { TAPE_OFF, TAPE_STUDIO, TAPE_CASSETTE, TAPE_WORN };
 enum { MODE_STEREO, MODE_PINGPONG, MODE_MONO };
 enum { ROUTE_STEREO, ROUTE_L, ROUTE_R, ROUTE_SUM };
 enum { ROUTING_SERIAL, ROUTING_PARALLEL, ROUTING_SPLIT_LR };   /* split L/R: 1.7.0 */
-enum { B_CMP, B_EQ, B_AMP, B_MOD, B_DLY, B_REV, NBLOCK, B_FLT = NBLOCK };   /* chain blocks (1.7.0); FILTER 1.9.0 */
+enum { B_CMP, B_EQ, B_AMP, B_MOD, B_DLY, B_REV, NBLOCK, B_FLT = NBLOCK, B_TAPE };   /* chain blocks (1.7.0); FILTER 1.9.0, TAPE 1.10.0 */
 enum { CMP_OFF, CMP_STUDIO, CMP_OPTO, CMP_LIMIT, CMP_SWELL };
 enum { AMP_OFF, AMP_CLEAN, AMP_CRUNCH, AMP_LEAD, AMP_FUZZ, AMP_LOFI, AMP_NEURAL };
 enum { CAB_OFF, CAB_1X12, CAB_2X12, CAB_4X12, CAB_RADIO, CAB_IR };
@@ -168,6 +173,14 @@ typedef struct {
     float ph_x[2][6], ph_y[2][6], ph_fb[2], ph_a[2];
     float mod_mix_s, mod_depth_s, fl_fb[2], drift, drift_t;
     float ef_pk, ef_amt, ef_lvl, ef_s1[2], ef_s2[2], ef_g, ef_lf, ef_hpm, ef_mix_s;   /* FILTER block (1.9.0) */
+    /* TAPE block (1.10.0) */
+    float *tpl, *tpr; unsigned tpw;
+    double tp_wph, tp_fph;
+    float tp_drift, tp_drift_t, tp_drift_n, tp_dprev, tp_speed, tp_fl, tp_pk, tp_vu, tp_mix_s;
+    float tp_dc_x[2], tp_dc_y[2], tp_dark[2], tp_denv, tp_ddepth, tp_drop; int tp_dleft;
+    Biquad tp_bump, tp_lp; unsigned tp_rng; int tp_type_cur;
+    float tp_wd_s, tp_fd_s; int tp_gate_n; float tp_gate;   /* depth glides; the gate after a chain order change */
+    Pitch tp_ps[2]; float tp_pw, tp_spd_s;                            /* beta 3: Speed changes the pitch too */
     float ch_d[2][3], ch_inc[2][3];   /* chorus voice delays (samples) and their per-sample glide */
     int drift_cnt, mod_prev;
     /* glitch */
@@ -200,7 +213,7 @@ typedef struct {
     Dly dx[2]; Dly *D; int dly_a;
     /* switching: each section fades out, changes over while silent, fades back in (S-curve).
      * Delay and reverb switched off only close their input: echoes and tail ring out (spillover). */
-    XF xf_cmp, xf_amp, xf_mod, xf_route, xf_eq, xf_flt;
+    XF xf_cmp, xf_amp, xf_mod, xf_route, xf_eq, xf_flt, xf_tape;
     Biquad eq[6];                          /* 1.7.0: low cut, low shelf, two peaks, high shelf, high cut */
     int ord_cur; float ord_pos;            /* 1.7.0: chain order now playing, and its fade */
     Spill sp_dly[2], sp_rev[2];
@@ -700,6 +713,161 @@ static void envf_block(Eng *g, float *L, float *R, int n, int filter) {
     g->ef_pk = pk; g->ef_amt = amt; g->ef_g = gg; g->ef_lf = lf; g->ef_hpm = hpm; g->ef_lvl = 20.0f * log10f(pk + 1e-9f);
     g->ef_s1[0] = s1l; g->ef_s2[0] = s2l; g->ef_s1[1] = s1r; g->ef_s2[1] = s2r;
     g->ef_mix_s = mix;
+}
+
+/* ---------------------------------------------------------------- TAPE (1.10.0)
+ * What a tape machine does to a sound, made to be played with as an effect too:
+ *  - Drive: how hot it is recorded. Small sounds stay clean, loud ones round off and squeeze (tape saturation).
+ *  - Wow (slow) and Flutter (fast): the speed of the tape moves, so the pitch moves. Up to about 1/2 semitone of wow.
+ *    A random drift joins the wow, more on worn tape and with Age.
+ *  - Head bump (a little lift in the lows) and the top end that goes with the speed and with Age.
+ *  - Hiss (off at 0) and Dropouts: now and then the level dips and goes dull for a moment.
+ * The tape is read 10 ms behind the input, so the wow can go both ways; Mix blends with the dry sound (no delay). */
+typedef struct { float wow_hz, flut_hz, wow_ms, flut_ms, drift, hf, bump_hz, bump_db, hiss_db, drop_rate, asym; } TapeType;
+static const TapeType TAPE_T[4] = {
+    {0.45f, 7.5f, 7.0f, 0.25f, 0.15f, 1.0f, 0, 0, -120, 0, 0},                                  /* (off) */
+    {0.45f, 7.5f, 4.0f, 0.20f, 0.15f, 18000.0f, 90.0f, 2.0f, -66.0f, 0.3f, 0.04f},           /* Studio: open reel */
+    {0.70f, 9.0f, 7.0f, 0.35f, 0.35f, 11000.0f, 65.0f, 3.0f, -56.0f, 0.6f, 0.08f},           /* Cassette */
+    {0.55f, 11.0f, 9.0f, 0.45f, 0.90f, 6500.0f, 55.0f, 3.5f, -50.0f, 1.0f, 0.14f},           /* Worn cassette */
+};
+#define TAPE_BASE_MS 10.0f
+
+/* write only (TAPE off): the line keeps the last 85 ms, so switching on fades in on the right sound */
+static void tape_follow(Eng *g, const float *L, const float *R, int n) {
+    unsigned w = g->tpw;
+    for (int i = 0; i < n; i++, w++) {
+        g->tpl[w & (TSIZE - 1)] = L[i]; g->tpr[w & (TSIZE - 1)] = R[i];
+        /* the shifter hears what the tape would play (10 ms behind), so it joins in without a jump */
+        unsigned bw = (w - (unsigned)(TAPE_BASE_MS * 0.001f * g->sr)) & (TSIZE - 1);
+        g->tp_ps[0].buf[g->tp_ps[0].w++ & PSMASK] = g->tpl[bw]; g->tp_ps[1].buf[g->tp_ps[1].w++ & PSMASK] = g->tpr[bw];
+    }
+    g->tpw = w & (TSIZE - 1);
+    g->tp_mix_s = clampf(g->p[P_TP_MIX], 0, 1);
+    g->tp_speed = 1.0f; g->tp_fl = 0; g->tp_vu = 0; g->tp_drop = 0;
+    const TapeType *T = &TAPE_T[(int)g->p[P_TP_TYPE] < 1 || (int)g->p[P_TP_TYPE] > 3 ? 1 : (int)g->p[P_TP_TYPE]];
+    float wow = clampf(g->p[P_TP_WOW], 0, 1), flt = clampf(g->p[P_TP_FLUT], 0, 1);
+    g->tp_wd_s = T->wow_ms * 0.001f * g->sr * wow * sqrtf(wow);
+    g->tp_fd_s = T->flut_ms * 0.001f * g->sr * flt * sqrtf(flt);
+    g->tp_gate = 1; g->tp_gate_n = 0;
+    g->tp_spd_s = clampf(g->p[P_TP_SPEED], 0.25f, 2.0f);
+    g->tp_pw = fabsf(g->tp_spd_s - 1.0f) > 0.01f ? 1.0f : 0.0f;
+}
+
+static void tape_block(Eng *g, float *L, float *R, int n, int type) {
+    const float *p = g->p;
+    float sr = (float)g->sr;
+    const TapeType *T = &TAPE_T[type < 1 || type > 3 ? 1 : type];
+    float drive = clampf(p[P_TP_DRIVE], 0, 1), wow = clampf(p[P_TP_WOW], 0, 1), flt = clampf(p[P_TP_FLUT], 0, 1);
+    float age = clampf(p[P_TP_AGE], 0, 1), hiss = clampf(p[P_TP_HISS], 0, 1), dropp = clampf(p[P_TP_DROP], 0, 1);
+    float mix_t = clampf(p[P_TP_MIX], 0, 1), mix = g->tp_mix_s;
+    float ramp = 1.0f - expf(-1.0f / (0.02f * sr));
+    /* Speed: like playing the tape back faster or slower. The pitch follows (x2 = an octave up, x0.5 = an octave
+     * down, x0.25 = two down), done with a two-head pitch shifter so it can go on for ever. A faster tape also has more
+     * top end, a higher head bump, less hiss, and its wow and flutter go faster; a slower one the other way round.
+     * At x1 the shifter is out of the way (faded out over 30 ms), so the tape sounds as before. */
+    float spd_t = clampf(p[P_TP_SPEED], 0.25f, 2.0f);
+    if (g->tp_spd_s <= 0) g->tp_spd_s = spd_t;
+    /* the motor takes about 80 ms to reach a new speed (per block, in octaves), so a jump slides */
+    float spd_x = exp2f(log2f(g->tp_spd_s) + (log2f(spd_t) - log2f(g->tp_spd_s)) * (1.0f - expf(-(float)n / (0.08f * sr))));
+    g->tp_spd_s = spd_x;
+    float pw = g->tp_pw, pw_t = fabsf(spd_t - 1.0f) > 0.01f || fabsf(spd_x - 1.0f) > 0.01f ? 1.0f : 0.0f, pw_c = 1.0f / (0.03f * sr);
+    /* record level: -6 dB .. +18 dB into the tape. The level comes back out so that a sound at -12 dB keeps its level:
+     * quieter sounds come up a little, louder ones are squeezed (tape compression) */
+    float gin = powf(10.0f, (-6.0f + 24.0f * drive) / 20.0f);
+    float asym = T->asym * (0.5f + age);
+    float t0 = tanhf(asym), norm = 0.25f / (tanhf(gin * 0.25f + asym) - t0);
+    /* tone: head bump and the top end (Age takes it down) */
+    if (g->tp_type_cur != type) { bq_reset(&g->tp_bump); bq_reset(&g->tp_lp); g->tp_type_cur = type; }
+    bq_design(&g->tp_bump, BQ_PEAK, T->bump_hz * spd_x, 1.0f, T->bump_db * (0.6f + 0.6f * age), sr);
+    bq_design(&g->tp_lp, BQ_LP, clampf(T->hf * powf(spd_x, 0.7f) * (1.0f - 0.55f * age), 500.0f, 0.45f * sr), 0.65f, 0, sr);
+    float dark_c = op_coef(1800.0f, sr);
+    /* speed: wow, flutter and drift in samples around the 10 ms base */
+    float base = TAPE_BASE_MS * 0.001f * sr;
+    /* the depths glide (150 / 100 ms), so turning Wow or Flutter up fast bends the pitch, it does not chirp */
+    float wd_t = T->wow_ms * 0.001f * sr * wow * sqrtf(wow), wd = g->tp_wd_s;
+    float fd_t = T->flut_ms * 0.001f * sr * flt * sqrtf(flt), fd = g->tp_fd_s;
+    float wd_c = 1.0f - expf(-1.0f / (0.15f * sr)), fd_c = 1.0f - expf(-1.0f / (0.10f * sr));
+    int gate_n = g->tp_gate_n; float gate = g->tp_gate, gate_c = 1.0f / (0.008f * sr);
+    float drift = clampf(T->drift + 0.6f * age, 0, 1.2f);
+    double wi = T->wow_hz * spd_x / sr, fi = T->flut_hz * spd_x / sr;
+    float hiss_g = hiss > 0 ? powf(10.0f, (T->hiss_db + 8.0f * hiss) / 20.0f) * hiss / sqrtf(spd_x) : 0.0f;
+    float drop_p = T->drop_rate * dropp * sqrtf(dropp) * (0.5f + age) / sr;          /* chance per sample of a dropout */
+    float dc_c = 1.0f - 6.2831853f * 10.0f / sr;
+    float pk_rel = 1.0f - expf(-1.0f / (0.3f * sr));
+    unsigned w = g->tpw, *rs = &g->tp_rng;
+    double wph = g->tp_wph, fph = g->tp_fph;
+    float dr = g->tp_drift, drt = g->tp_drift_t, drn = g->tp_drift_n, dprev = g->tp_dprev, spd = g->tp_speed;
+    float denv = g->tp_denv, ddep = g->tp_ddepth, pk = g->tp_pk, flv = 0;
+    int dleft = g->tp_dleft;
+    float dslew = 1.0f - expf(-1.0f / (0.25f * sr));
+    float datk = 1.0f - expf(-1.0f / (0.008f * sr)), drel = 1.0f - expf(-1.0f / (0.03f * sr));
+    if (dprev <= 0) dprev = base;
+    for (int i = 0; i < n; i++) {
+        float xl = L[i], xr = R[i];
+        wd += (wd_t - wd) * wd_c; fd += (fd_t - fd) * fd_c;
+        /* record: saturation (a touch of asymmetry, then the DC taken out) */
+        float a = fmaxf(fabsf(xl), fabsf(xr)) * gin;
+        pk = a > pk ? pk + (a - pk) * 0.05f : pk + (a - pk) * pk_rel;
+        float sl = (tanhf(xl * gin + asym) - t0) * norm, sr2 = (tanhf(xr * gin + asym) - t0) * norm;
+        float yl = sl - g->tp_dc_x[0] + dc_c * g->tp_dc_y[0]; g->tp_dc_x[0] = sl; g->tp_dc_y[0] = yl;
+        float yr = sr2 - g->tp_dc_x[1] + dc_c * g->tp_dc_y[1]; g->tp_dc_x[1] = sr2; g->tp_dc_y[1] = yr;
+        g->tpl[w & (TSIZE - 1)] = yl; g->tpr[w & (TSIZE - 1)] = yr;
+        /* drift: a new random speed now and then, slewed */
+        if (--drn <= 0) { drt = 2.0f * rnd01(rs) - 1.0f; drn = (0.25f + 1.2f * rnd01(rs)) * sr / spd_x; }
+        dr += (drt - dr) * dslew;
+        float ws = sinf((float)(TWO_PI * wph));
+        float m = ws * (1.0f - 0.5f * drift) + dr * drift;               /* -1.5 .. 1.5 */
+        float f1 = sinf((float)(TWO_PI * fph)), f2 = sinf((float)(TWO_PI * fph * 2.37 + 1.3));
+        float fl = f1 + 0.35f * f2 + 0.3f * age * (2.0f * rnd01(rs) - 1.0f);
+        flv = fl;
+        float d = clampf(base + wd * m + fd * fl, 2.0f, (float)(TSIZE - 8));
+        float dR = clampf(d + fd * 0.25f * (f2 - f1) + 0.3f * age, 2.0f, (float)(TSIZE - 8));   /* the two tracks differ a little */
+        wph += wi; if (wph >= 1.0) wph -= 1.0;
+        fph += fi; if (fph >= 1.0) fph -= 1.0;
+        spd += ((1.0f - (d - dprev)) - spd) * 0.002f; dprev = d;
+        /* play: the read point uses the masked counter, so it stays exact however long the app runs */
+        float rp = (float)((w & (TSIZE - 1)) + TSIZE) - d;
+        int i0 = (int)floorf(rp); float fr = rp - i0;
+        float ol = herm(g->tpl[(i0 - 1) & (TSIZE - 1)], g->tpl[i0 & (TSIZE - 1)], g->tpl[(i0 + 1) & (TSIZE - 1)], g->tpl[(i0 + 2) & (TSIZE - 1)], fr);
+        rp = (float)((w & (TSIZE - 1)) + TSIZE) - dR;
+        i0 = (int)floorf(rp); fr = rp - i0;
+        float orr = herm(g->tpr[(i0 - 1) & (TSIZE - 1)], g->tpr[i0 & (TSIZE - 1)], g->tpr[(i0 + 1) & (TSIZE - 1)], g->tpr[(i0 + 2) & (TSIZE - 1)], fr);
+        w++;
+        /* Speed: the pitch */
+        if (pw_t > 0 || pw > 0) {
+            float sl2 = ps_run(&g->tp_ps[0], ol, spd_x, 2400.0f), sr3 = ps_run(&g->tp_ps[1], orr, spd_x, 2400.0f);
+            pw += pw_t > pw ? pw_c : -pw_c; pw = clampf(pw, 0, 1);
+            ol += (sl2 - ol) * pw; orr += (sr3 - orr) * pw;
+        } else {
+            g->tp_ps[0].buf[g->tp_ps[0].w++ & PSMASK] = ol; g->tp_ps[1].buf[g->tp_ps[1].w++ & PSMASK] = orr;
+        }
+        /* hiss goes in before the top end, like on the tape */
+        if (hiss_g > 0) { ol += hiss_g * (2.0f * rnd01(rs) - 1.0f); orr += hiss_g * (2.0f * rnd01(rs) - 1.0f); }
+        ol = bq_run(&g->tp_lp, 0, bq_run(&g->tp_bump, 0, ol));
+        orr = bq_run(&g->tp_lp, 1, bq_run(&g->tp_bump, 1, orr));
+        /* dropouts: the level dips and the sound goes dull, 40 - 250 ms */
+        if (dleft <= 0 && drop_p > 0 && rnd01(rs) < drop_p) {
+            dleft = (int)((0.04f + 0.21f * rnd01(rs)) * sr); ddep = (0.3f + 0.6f * rnd01(rs)) * (0.4f + 0.6f * dropp);
+        }
+        float dt = dleft > 0 ? 1.0f : 0.0f; if (dleft > 0) dleft--;
+        denv += (dt - denv) * (dt > denv ? datk : drel);
+        float dg = denv * ddep;
+        g->tp_dark[0] += (ol - g->tp_dark[0]) * dark_c; g->tp_dark[1] += (orr - g->tp_dark[1]) * dark_c;
+        ol = (ol + (g->tp_dark[0] - ol) * dg) * (1.0f - dg);
+        orr = (orr + (g->tp_dark[1] - orr) * dg) * (1.0f - dg);
+        /* after the chain order changed, the tape holds the old sound for 10 ms: keep it quiet until it has gone by */
+        if (gate_n > 0) { gate_n--; gate = 0; } else if (gate < 1) { gate += gate_c; if (gate > 1) gate = 1; }
+        ol *= gate; orr *= gate;
+        mix += (mix_t - mix) * ramp;
+        L[i] = xl + (ol - xl) * mix;
+        R[i] = xr + (orr - xr) * mix;
+    }
+    g->tp_wd_s = wd; g->tp_fd_s = fd; g->tp_gate_n = gate_n; g->tp_gate = gate; g->tp_pw = pw;
+    g->tpw = w & (TSIZE - 1);
+    g->tp_wph = wph; g->tp_fph = fph; g->tp_drift = dr; g->tp_drift_t = drt; g->tp_drift_n = drn; g->tp_dprev = dprev;
+    g->tp_speed = spd; g->tp_denv = denv; g->tp_ddepth = ddep; g->tp_dleft = dleft; g->tp_pk = pk; g->tp_mix_s = mix;
+    g->tp_drop = denv * ddep; g->tp_fl = clampf(flv * fd / (0.45f * 0.001f * sr), -1.5f, 1.5f);
+    g->tp_vu = clampf((20.0f * log10f(pk / 0.5f + 1e-9f) + 20.0f) / 23.0f, 0.0f, 1.2f);   /* 0 = -20 VU, 0.87 = 0 VU, 1 = +3 */
 }
 
 static void mod_block(Eng *g, float *L, float *R, int n, int type) {
@@ -1650,6 +1818,9 @@ API Eng *eng_create(int sr, int block) {
         D->lp.key[0] = D->hp.key[0] = -1;
     }
     g->D = &g->dx[0]; g->RI = &g->rx[0];
+    g->tpl = (float *)calloc(TSIZE, sizeof(float));
+    g->tpr = (float *)calloc(TSIZE, sizeof(float));
+    g->tp_rng = 0x7a9e3c15u; g->tp_speed = 1.0f;
     g->cl = (float *)calloc(CSIZE, sizeof(float));
     g->cr = (float *)calloc(CSIZE, sizeof(float));
     g->gl = (float *)calloc(GSIZE, sizeof(float));
@@ -1749,6 +1920,11 @@ static void clear_tails(Eng *g) {
 }
 
 static void reset_states(Eng *g) {
+    memset(g->tpl, 0, TSIZE * sizeof(float)); memset(g->tpr, 0, TSIZE * sizeof(float));
+    bq_reset(&g->tp_bump); bq_reset(&g->tp_lp);
+    memset(g->tp_ps[0].buf, 0, sizeof(g->tp_ps[0].buf)); memset(g->tp_ps[1].buf, 0, sizeof(g->tp_ps[1].buf));
+    memset(g->tp_dc_x, 0, sizeof(g->tp_dc_x)); memset(g->tp_dc_y, 0, sizeof(g->tp_dc_y)); memset(g->tp_dark, 0, sizeof(g->tp_dark));
+    g->tp_denv = g->tp_drop = 0; g->tp_dleft = 0;
     memset(g->ef_s1, 0, sizeof(g->ef_s1)); memset(g->ef_s2, 0, sizeof(g->ef_s2)); g->ef_g = 0; g->ef_lf = 0; g->ef_amt = 0; g->ef_pk = 0;
     clear_tails(g);
     Biquad *bs[] = {&g->dx[0].lp, &g->dx[0].hp, &g->dx[1].lp, &g->dx[1].hp, &g->amp_pre, &g->amp_bass, &g->amp_mid, &g->amp_treb, &g->cab[0], &g->cab[1], &g->cab[2], &g->cab[3],
@@ -1996,7 +2172,7 @@ static int param_is_choice(int k) {
     switch (k) {
     case P_ON: case P_ROUTE: case P_TRAILS: case P_FREEZE: case P_ROUTING: case P_CMP_TYPE: case P_AMP_TYPE:
     case P_AMP_CAB: case P_MOD_TYPE: case P_DLY_TYPE: case P_DLY_MODE: case P_REV_TYPE: case P_AMP_MODEL:
-    case P_GL_EVENTS: case P_GL_TRIG: case P_AMP_IR: case P_EQ_TYPE: case P_ORDER: case P_REV_SHIFT: case P_EF_MODE: case P_FLT_TYPE: case P_FLT_POS:
+    case P_GL_EVENTS: case P_GL_TRIG: case P_AMP_IR: case P_EQ_TYPE: case P_ORDER: case P_REV_SHIFT: case P_EF_MODE: case P_FLT_TYPE: case P_FLT_POS: case P_TP_TYPE: case P_TP_POS:
         return 1;
     default: return 0;
     }
@@ -2126,7 +2302,8 @@ static void fx_core(Eng *g, float *L, float *R, int n) {
         int k_eq = p[P_EQ_TYPE] > 0.5f ? 1 : 0;
         /* chain order (1.7.0): a change fades the whole chain to the dry sound and back (15 ms each way) */
         int fpos = (int)clampf(p[P_FLT_POS], 0, NBLOCK);
-        int ord_t = (int)clampf(p[P_ORDER], 0, 46655) * 8 + fpos;   /* 1.9.0: the FILTER position is part of it */
+        int tpos = (int)clampf(p[P_TP_POS], 0, NBLOCK + 1);
+        int ord_t = ((int)clampf(p[P_ORDER], 0, 46655) * 8 + fpos) * 9 + tpos;   /* 1.9.0 FILTER and 1.10.0 TAPE positions */
         if (g->ord_cur < 0) { g->ord_cur = ord_t; g->ord_pos = 1; }
         float og[MAXBLOCK], CL[MAXBLOCK], CR[MAXBLOCK];
         {
@@ -2136,14 +2313,20 @@ static void fx_core(Eng *g, float *L, float *R, int n) {
                 og[i] = scurve(pos);
             }
             g->ord_pos = pos;
-            if (g->ord_cur != ord_t && pos <= 0) g->ord_cur = ord_t;
+            if (g->ord_cur != ord_t && pos <= 0) {
+                /* the TAPE line (and with Speed off x1, the pitch shifter too) still holds the old order: wait for it */
+                g->tp_gate_n = (int)((TAPE_BASE_MS + 2.0f) * 0.001f * sr) + (g->tp_pw > 0 ? 2400 : 0); g->tp_gate = 0;
+                g->ord_cur = ord_t;
+            }
         }
         int ordc = !(og[0] >= 1.0f && og[n - 1] >= 1.0f);
         if (ordc) { memcpy(CL, L, n * 4); memcpy(CR, R, n * 4); }
-        int ord6[NBLOCK], ord[NBLOCK + 1];
-        order_decode(g->ord_cur / 8, ord6);
-        for (int k = 0, j = 0; k <= NBLOCK; k++) ord[k] = k == g->ord_cur % 8 ? B_FLT : ord6[j++];
+        int ord6[NBLOCK], ord7[NBLOCK + 1], ord[NBLOCK + 2];
+        order_decode(g->ord_cur / 9 / 8, ord6);
+        for (int k = 0, j = 0; k <= NBLOCK; k++) ord7[k] = k == (g->ord_cur / 9) % 8 ? B_FLT : ord6[j++];
+        for (int k = 0, j = 0; k <= NBLOCK + 1; k++) ord[k] = k == g->ord_cur % 9 ? B_TAPE : ord7[j++];
         int k_flt = (int)p[P_FLT_TYPE] == FLT_ENV ? 1 : 0;
+        int k_tape = (int)clampf(p[P_TP_TYPE], 0, 3);
         /* routing change: delay + reverb fade out, the routing changes over, they fade back in */
         int rt = (int)p[P_ROUTING];
         int route_t = rt == ROUTING_PARALLEL ? 2 : rt == ROUTING_SPLIT_LR ? 3 : 1;
@@ -2163,8 +2346,17 @@ static void fx_core(Eng *g, float *L, float *R, int n) {
         int dhold = (int)((clampf(p[P_DLY_TIME], 0, 5) + 0.3f) * sr);
         int rhold = (int)((clampf(p[P_REV_PRE], 0, 0.3f) + 0.4f) * sr);
         int space_done = 0;
-        for (int oi = 0; oi <= NBLOCK; oi++) {
+        for (int oi = 0; oi <= NBLOCK + 1; oi++) {
           int b = ord[oi];
+          if (b == B_TAPE) {                                /* 1.10.0: TAPE, on / off and type changes fade over 20 ms */
+            int run = g->xf_tape.cur;
+            xf_run(&g->xf_tape, k_tape, n, xf_step(g, 20.0f), g->XG);
+            if (run == 0) { tape_follow(g, L, R, n); continue; }
+            memcpy(g->TL, L, n * 4); memcpy(g->TR, R, n * 4);
+            tape_block(g, L, R, n, run);
+            xf_mix(g->XG, g->TL, g->TR, L, R, n);
+            continue;
+          }
           if (b == B_FLT) {                                 /* 1.9.0: FILTER, on / off fades over 20 ms */
             int run = g->xf_flt.cur;
             xf_run(&g->xf_flt, k_flt, n, xf_step(g, 20.0f), g->XG);
@@ -2372,7 +2564,7 @@ API int eng_pull(Eng *g, float *out, int n) {
 API void eng_set_target(Eng *g, int frames) { g->target = frames; }
 
 /* Status: see STATUS_KEYS in brickambientfx.py */
-#define NSTATUS 48
+#define NSTATUS 52
 API int eng_status(Eng *g, float *o, int max) {
     float s[NSTATUS] = {
         g->in_pk[0], g->in_pk[1], g->out_pk[0], g->out_pk[1], g->load,
@@ -2386,7 +2578,7 @@ API int eng_status(Eng *g, float *o, int max) {
         (float)(g->sp_dly[g->dly_a].xf.cur != 0 && (int)g->p[P_DLY_TYPE] == 0), (float)(g->sp_rev[g->rev_a].xf.cur != 0 && (int)g->p[P_REV_TYPE] == 0),
         (float)g->cap_fmt_open, g->cap_max[0], g->cap_max[1],
         g->tun_pk, g->perf_y, g->perf_x[0] + g->perf_x[1] + g->perf_x[2] + g->perf_x[3] + g->perf_x[4],
-        g->nx_load, g->ef_amt, g->ef_lvl };
+        g->nx_load, g->ef_amt, g->ef_lvl, g->tp_vu, g->tp_speed, g->tp_drop, g->tp_fl };
     int n = max < NSTATUS ? max : NSTATUS;
     memcpy(o, s, n * sizeof(float));
     return n;
@@ -2681,7 +2873,7 @@ API const char *eng_device(Eng *g) { return g->play_dev; }
 API const char *eng_cap_device(Eng *g) { return g->cap_dev; }
 API const char *eng_error(Eng *g) { return g->err; }
 API const char *eng_cap_error(Eng *g) { return g->cap_err; }
-API int bafx_version(void) { return 8; }
+API int bafx_version(void) { return 9; }
 
 /* ---------------------------------------------------------------- cabinet IR (1.6.0) */
 /* The app hands over an IR (mono, at the engine's rate, already levelled; up to 4096 samples are used) with a new

@@ -1,5 +1,23 @@
 # BrickAmbientFX (Sarta Edition) - changes
 
+## 1.10.0 - 2026-12-30
+### New: TAPE block (TAPE tab)
+- What a tape machine does to a sound, made to be played with as an effect too. Types Studio (open reel),
+  Cassette and Worn.
+- Speed (x0.25 to x2): like a tape played faster or slower, the pitch goes with it (x2 = an octave up, x0.5 = an
+  octave down, x0.25 = two down), and so do the top end, the hiss and the wow and flutter. A change slides like a
+  motor. At x1 the pitch shifter is out of the way.
+- Drive (tape saturation; a sound at -12 dB keeps its level), Wow, Flutter, Age, Hiss, Dropouts, Mix.
+- The page shows turning reels or a cassette that follow the sound, and a VU meter.
+- It is an eighth block in the chain, last by default, and it moves like the others (FX page > Order).
+  It is off by default: presets made before 1.10 sound the same.
+
+### Screen
+- FX page: the chain boxes are a little shorter, so the CHAIN list has room for the TAPE row.
+- Top bar: the tabs sit a little closer together to make room for TAPE. With a high edited preset number the P
+  goes, and with freeze or bypass on the tempo blink too, so nothing runs into the tabs.
+- Engine version 9.
+
 ## 1.9.1 - 2026-12-28
 - Fix: Shimmer reverb and Shimmer delay no longer get noisy after a few minutes of playing.
 
